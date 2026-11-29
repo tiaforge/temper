@@ -1,6 +1,6 @@
 {
   "name": "@tiaforge-ui/temper",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "AI-first CSS for semantic HTML: data-* variants with a checked vocabulary, automatic light and dark mode.",
   "license": "MIT",
   "author": "Tia Heinrich",
@@ -115,7 +115,7 @@
     "node": ">=22"
   },
   "peerDependencies": {
-    "@tiaforge-ui/temper-inspect": ">=0.4.1",
+    "@tiaforge-ui/temper-inspect": ">=0.5.0",
     "lucide-static": ">=0.400.0"
   },
   "peerDependenciesMeta": {
