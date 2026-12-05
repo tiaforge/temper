@@ -7,6 +7,19 @@ through `deprecated` in `vocab.json` first: the old name keeps working, `temper 
 
 ## Unreleased
 
+### `temper check`: a heading inside a dialog is not its name
+
+- **More warnings on existing pages.** TM114 accepted a heading inside a `<dialog>` as its accessible name. It is
+  not one: without `aria-label` or `aria-labelledby` a screen reader announces only "dialog" when it opens (the
+  inspector's new `name` check reports the same on the rendered page). TM114 now asks for one of the two on every
+  dialog, also on one that holds a component or a snippet, since only the dialog element can carry the name; a
+  dialog with spread attributes is not judged. `temper check --fix` adds `aria-labelledby` where a heading is
+  inside: pointing at the heading's id, or, when it has none and the dialog has an id, at a new
+  `<dialog id>-title` on the heading.
+- The dialog recipes in the README and `llms-full.txt` carry `aria-labelledby`. The kitchen sink's seven dialogs got
+  it through `--fix`, and its index page a visually hidden `<h1>`.
+- `llms.txt` rule 11 lists the inspector's options (its limit is 17,200 bytes now).
+
 ### temper-inspect: why an element looks as it does
 
 - `--why "<selector>"`: why an element looks as it does, as text, in place of the report. For each

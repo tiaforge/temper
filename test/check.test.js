@@ -413,12 +413,25 @@ test('TM111: a bare boolean gets || null', () => {
   assert.deepEqual(codes(checkMarkup(text, 'a.svelte')), []);
 });
 
-test('a dialog needs a name', () => {
+test('a dialog needs a name of its own; a heading inside is not one', () => {
   assert.deepEqual(codes(checkMarkup('<dialog><p>x</p></dialog>')), ['TM114']);
-  assert.deepEqual(codes(checkMarkup('<dialog><h2>Title</h2></dialog>')), []);
   assert.deepEqual(codes(checkMarkup('<dialog aria-label="Title"><p>x</p></dialog>')), []);
-  assert.deepEqual(codes(checkMarkup('<dialog><Header /></dialog>', 'a.svelte')), []); // a component may render the heading
-  assert.deepEqual(codes(checkMarkup('<dialog>{@render children()}</dialog>', 'a.svelte')), []);
+  assert.deepEqual(codes(checkMarkup('<dialog aria-labelledby="t"><h2 id="t">Title</h2></dialog>')), []);
+  // whatever is inside, the dialog element itself carries the name: a component or snippet cannot give it one
+  assert.deepEqual(codes(checkMarkup('<dialog><Header /></dialog>', 'a.svelte')), ['TM114']);
+  assert.deepEqual(codes(checkMarkup('<dialog>{@render children()}</dialog>', 'a.svelte')), ['TM114']);
+  // unless its attributes are not all in sight
+  assert.deepEqual(codes(checkMarkup('<dialog {...rest}><h2>Title</h2></dialog>', 'a.svelte')), []);
+  assert.deepEqual(codes(checkMarkup('<dialog aria-labelledby={title}><h2>Title</h2></dialog>', 'a.svelte')), []);
+  // a heading inside: the message says to point at it, and --fix does where the ids are certain
+  const fixed = src => { const d = checkMarkup(src); assert.deepEqual(codes(d), ['TM114']); return applyFixes(src, d).text; };
+  assert.match(checkMarkup('<dialog><h2>Title</h2></dialog>')[0].message, /the <h2> inside does not name it/);
+  assert.equal(fixed('<dialog id="d" closedby="any"><header><h2>Title</h2></header></dialog>'),
+    '<dialog id="d" aria-labelledby="d-title" closedby="any"><header><h2 id="d-title">Title</h2></header></dialog>');
+  assert.equal(fixed('<dialog><h2 id="t">Title</h2></dialog>'), '<dialog aria-labelledby="t"><h2 id="t">Title</h2></dialog>');
+  assert.equal(fixed('<dialog><h2>Title</h2></dialog>'), '<dialog><h2>Title</h2></dialog>'); // no id to build one from
+  assert.equal(fixed('<dialog id="d"><h2>Title</h2></dialog><p id="d-title"></p>'), '<dialog id="d"><h2>Title</h2></dialog><p id="d-title"></p>'); // taken
+  assert.deepEqual(codes(checkMarkup(fixed('<dialog id="d"><h2>Title</h2></dialog>'))), []);
 });
 
 test('a table needs header cells', () => {
