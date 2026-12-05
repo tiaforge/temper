@@ -44,7 +44,7 @@ test('fixtures: every check on broken.html, a clean page, dialogs opened through
 
     // broken.html: overflow, contrast (light mode only: #bbb on white), unlabeled icon button, placeholder-only field,
     // image without alt, a button covered by a pseudo-element, and a dialog with margin: 0 stuck in the corner
-    assert.deepEqual(codes(of('broken.html')), ['error alt', 'error contrast', 'error label', 'error overflow', 'warning covered', 'warning label']);
+    assert.deepEqual(codes(of('broken.html')), ['error alt', 'error contrast', 'error label', 'error overflow', 'info heading', 'info landmark', 'warning covered', 'warning label']);
     const contrast = of('broken.html').find(f => f.code === 'contrast');
     assert.match(contrast.selector, /^p\.faint/);
     assert.deepEqual(contrast.where.sort(), ['1280 light', '390 light']);
@@ -69,7 +69,7 @@ test('fixtures: every check on broken.html, a clean page, dialogs opened through
     assert.match(text, /\[1280 light, 390 light\]/);
     assert.doesNotMatch(text, /rows\.html/);
     assert.match(text, /5 error\(s\), 4 warning\(s\) \(\d+ info hidden/);
-    assert.match(format(findings, { allWhere: all, verbose: true }), /rows\.html\n  dialog dialog#f\n    info opened/);
+    assert.match(format(findings, { allWhere: all, verbose: true }), /rows\.html\n  page\n(    info .*\n)+  dialog dialog#f\n    info opened/);
     // --sheet: a scaled-down contact sheet per page (state.html has 4 states, 3 per sheet), and every state at full size
     assert.deepEqual(sheets.filter(f => f.includes('state-html')).map(f => f.slice(sheet.length + 1)).sort(),
       ['packages-inspect-test-fixtures-state-html-1.png', 'packages-inspect-test-fixtures-state-html-2.png']);

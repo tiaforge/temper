@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { launch, findBrowser } from './cdp.js';
 import { install } from './audit.js';
 import { watchRuntime, AUDIT_URL } from './runtime.js';
+import { axOutline } from './outline.js';
 
 /**
  * Loads each URL at each width and color scheme, opens every dialog and popover one at a time, and
@@ -18,14 +19,15 @@ import { watchRuntime, AUDIT_URL } from './runtime.js';
  * `timeout`: ms the browser gets to answer one command. A tab that stops answering (its renderer gone, e.g. while
  * a dev server restarts and the page reloads itself) is replaced by a new one and the step is run again, up to
  * `retries` times; `onRetry(message)` hears about it (default: printed to stderr).
- * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file}>}>}
+ * `outline`: also read each state's accessibility tree (outline.js), once per width: it does not depend on the scheme.
+ * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file}>, outlines: Array<{url, state, width, tree}>}>}
  */
 export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 'dark'], height = 900, settle = 800,
-  overlays = true, browser, sheet, sheetRows = 3, cookies = [], headers = {}, timeout = 30000, retries = 2,
+  overlays = true, browser, sheet, sheetRows = 3, cookies = [], headers = {}, timeout = 30000, retries = 2, outline = false,
   onRetry = message => console.error(message) } = {}) {
   const share = [...new Set(urls.filter(u => u.startsWith('file:')).map(u => dirname(fileURLToPath(u))))];
   const b = await launch(browser ? browser.split(' ') : findBrowser(), { share, timeout });
-  const merged = new Map(), sheets = [], shotFiles = [];
+  const merged = new Map(), sheets = [], shotFiles = [], outlines = [];
   const origins = [...new Set(urls.filter(u => /^https?:/.test(u)).map(u => new URL(u).origin))];
   const openPage = async () => {
     const page = await b.newPage();
@@ -40,7 +42,8 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
   // One width and scheme of one URL: the page, then each overlay. Findings and screenshots only count once the
   // whole step went through, so a step that is run again does not leave half a step behind.
   async function step(page, url, width, scheme) {
-    const found = [], shots = [], rt = page.runtime;
+    const found = [], shots = [], trees = [], rt = page.runtime;
+    const tree = outline && scheme === schemes[0] ? async (state, overlay) => trees.push({ state, tree: await axOutline(page, overlay) }) : async () => {};
     rt.reset(url);
     await page.goto(url, { width, height, scheme, settle });
     await page.evaluate(NO_GUTTERS);
@@ -65,6 +68,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
       shots.push({ state, column: `${width} ${scheme}`, width, scheme, data, w: Math.round(width * scale), h: Math.round(height * scale) });
     };
     found.push(...await page.evaluate(`window.__tsi.check('page')`));
+    await tree('page', false);
     await take('page');
     const count = await page.evaluate('window.__tsi.list()');
     for (let i = 0; i < count; i++) {
@@ -73,6 +77,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
       rt.claim(state);
       if (!state) { rt.end(); continue; }
       found.push(...await page.evaluate(`window.__tsi.check(${JSON.stringify(state)})`));
+      await tree(state, true);
       await take(state);
       await page.evaluate(`window.__tsi.close(${i})`);
       rt.end();
@@ -80,7 +85,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
     // A broken <img> is reported by the page with its element; its failed request would say the same again.
     const broken = new Set(found.filter(f => f.code === 'image' && f.resource).map(f => f.resource));
     found.push(...rt.findings().filter(f => !(f.code === 'request' && broken.has(f.resource))));
-    return { found, shots };
+    return { found, shots, trees };
   }
   const replaceable = e => e?.code === 'PAGE_LOST' || e?.code === 'COMMAND_TIMEOUT';
   try {
@@ -100,6 +105,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
               if (!merged.has(key)) merged.set(key, entry);
             }
             shots.push(...result.shots);
+            outlines.push(...result.trees.map(t => ({ url, width, ...t })));
             break;
           } catch (e) {
             if (!replaceable(e) || attempt >= retries) throw new Error(`${url} at ${width} ${scheme}: ${e.message}`, { cause: e });
@@ -117,7 +123,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
   } finally {
     await b.close();
   }
-  return { findings: [...merged.values()], sheets, shots: shotFiles };
+  return { findings: [...merged.values()], sheets, shots: shotFiles, outlines };
 }
 
 /**

@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Structure, broken</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../../../src/all.css"></head>
+<!-- Every structure check fires here: headings that skip, no h1, an empty heading; no main but other landmarks, two
+     unnamed navigations; a dialog and a menu without a name; visible text that is not in the accessible name; focusable
+     elements under aria-hidden. -->
+<body data-tm-layout="stack" data-tm-pad="lg">
+<header><strong>Caley</strong></header>
+<nav><a href="#mail">Mail</a> <a href="#contacts">Contacts</a></nav>
+<div id="content">
+  <h2 id="mail">Mail</h2>
+  <h4 id="skipped">Unread</h4>
+  <h3 id="empty"></h3>
+  <p>Messages.</p>
+  <button id="send" aria-label="Submit form">Send</button>
+  <a id="more" href="#contacts" aria-labelledby="more-label">Read more</a><span id="more-label" hidden>Pricing details</span>
+  <label>Email <input id="email" type="email" aria-label="Your address"></label>
+  <div aria-hidden="true" id="decor"><a href="#mail" id="hidden-link">Back to mail</a></div>
+  <button aria-hidden="true" id="hidden-button">Archive</button>
+  <button commandfor="edit" command="show-modal" type="button">Edit</button>
+  <button popovertarget="menu" type="button">Account</button>
+</div>
+<nav><a href="#mail" id="contacts">Footer link</a></nav>
+<dialog id="edit"><header><h2>Edit contact</h2><button commandfor="edit" command="close" aria-label="Close"></button></header><p>The form for one contact goes here.</p></dialog>
+<div popover id="menu" role="menu" data-tm-menu><button role="menuitem">Sign out</button></div>
+</body></html>

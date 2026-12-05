@@ -35,6 +35,23 @@ Layout and accessibility:
 | Raster image shown at 1.5× its natural size or more | `upscaled` | info (`--verbose`) |
 | Rows that wrapped; tap targets under 24×24 on narrow screens | `wrapped`, `target` | info (`--verbose`) |
 
+The page's structure, as a screen reader user navigates it. What counts is what assistive technology gets: a
+visually hidden heading counts, nothing under `aria-hidden="true"` or `inert`, in a closed dialog or not rendered
+at a width does.
+
+| Check | Code | Severity |
+|---|---|---|
+| A heading that skips a level (an h2 followed by an h4), in the page and in each dialog; an empty heading | `heading` | warning |
+| The page has headings but no h1 | `heading` | warning |
+| The page has more than one h1; it has no headings at all | `heading` | info (`--verbose`) |
+| No `main` landmark on a page that has other landmarks (a header, a nav); more than one `main`, banner or contentinfo | `landmark` | warning |
+| Landmarks of one kind without names that tell them apart (two `nav` without `aria-label`) | `landmark` | warning |
+| No landmarks at all | `landmark` | info (`--verbose`) |
+| A dialog (`<dialog>`, `role="dialog"` or `alertdialog`) without an accessible name; a heading inside does not name it | `name` | warning |
+| A popover with `role="menu"` without an accessible name | `name` | info (`--verbose`) |
+| A control whose visible text is not part of its accessible name (a button reading "Send" with `aria-label="Submit form"`, WCAG 2.5.3 Label in Name). Only where `aria-label` or `aria-labelledby` names it, and only for text with letters (not "×" or a count) | `label-in-name` | warning |
+| A focusable element under `aria-hidden="true"`: the keyboard reaches it, a screen reader says nothing | `hidden-focus` | error |
+
 The page's health (is what was measured the real page?):
 
 | Check | Code | Severity |
@@ -67,8 +84,8 @@ the browser received is not a line of your file. For such a page the declaration
 under the directory the command runs in; run it from the project's root to get `(src/app.css:12)`. Without a
 unique match the finding names the file alone. `--json` carries the declaration as `decl` (file, prop, value).
 
-`exception`, `console` and `request` come from the DevTools side and exist only in this command. All other
-checks also run in the Vite plugin's `inspect` option, in your own browser tab.
+`exception`, `console` and `request` come from the DevTools side and exist only in this command, and so does
+`--outline` (below). All other checks also run in the Vite plugin's `inspect` option, in your own browser tab.
 
 Findings are merged across widths and schemes, and capped per check (`--limit`). The exit code is 1 when
 there are errors. `--json` prints machine-readable output.
@@ -79,6 +96,47 @@ replaces a dozen separate screenshots when you also need to judge how it looks. 
 (a 1280px page shows at 480px), too small to read text or check an icon, so every state is also written
 at full size (1 CSS pixel = 1 pixel) to `<dir>/<page>/<state>-<width>-<scheme>.png`, for example
 `contacts/01-dialog-dialog-detail-390-dark.png`; `--json` lists them under `shots`.
+
+`--outline` prints what a screen reader gets instead of the findings: Chrome's accessibility tree as a short
+outline per state (the page, then each dialog and popover, opened as above), with role, accessible name and the
+states that matter. Use it to picture a page you have not seen, or to check what assistive technology hears:
+
+```
+  page "Contacts"
+    banner
+      link "Caley"
+      navigation "Main"
+        link "Mail"
+        link "Contacts" (current page)
+    main
+      heading 1 "Contacts"
+      "All your contacts, sorted by name."
+      searchbox "Search"
+      checkbox "Favourites only" (checked)
+      button "Export" (disabled)
+      list (6 items)
+        listitem: link "Ada Lovelace"
+        … 5 more like it
+      button "Add contact"
+    at 390, instead:
+      in banner:
+      -   navigation "Main" (and 2 lines inside)
+      +   button "Open menu" (collapsed)
+  dialog dialog#add: dialog "Add contact"
+    heading 2 "Add contact"
+    form
+      textbox "Name" (invalid, required)
+      button "Save"
+```
+
+It is kept short: generic boxes are left out, text that a control's or heading's name already says is not
+repeated, a small box goes on one line, four or more siblings that look alike (ten for single controls) fold into
+the first with a count, and each state stops after `--outline-lines` lines (default 150). A control without a name
+shows as `button (no name)`. The tree does not depend on the color scheme, so `--outline` runs the light scheme
+only unless `--schemes` is given; it is printed once, at the first width, with only what differs at the others.
+The outline replaces the findings, because the two serve different moments (reading a page, fixing it) and each
+would bury the other; the last line counts the errors and warnings, and the exit code is 0. With `--json` the
+trees come as data (`outlines`: one per state and width), next to the findings.
 
 Scrollbars are hidden and take no space, as on phones and macOS, and so does a reserved scrollbar gutter
 (`scrollbar-gutter: stable`, which temper's scroll lock sets on the page while a modal dialog is open): the page

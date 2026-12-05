@@ -8,8 +8,8 @@
   <button commandfor="actions" command="show-modal">Actions</button>
   <div style="block-size: 3000px">Tall</div>
 </main>
-<dialog id="edit">
-  <header><h2>Edit</h2><button commandfor="edit" command="close" aria-label="Close"></button></header>
+<dialog id="edit" aria-labelledby="edit-title">
+  <header><h2 id="edit-title">Edit</h2><button commandfor="edit" command="close" aria-label="Close"></button></header>
   <pre style="inline-size: 320px; overflow: visible">320px wide: fits a 390px dialog</pre>
   <footer><button commandfor="edit" command="close">OK</button></footer>
 </dialog>

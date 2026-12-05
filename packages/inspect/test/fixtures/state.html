@@ -4,11 +4,11 @@
   <article><button data-tm-stretch data-tm-variant="link" commandfor="detail" command="show-modal" onclick="window.sel='Mira Okafor'">Mira Okafor</button></article>
 </div>
 <!-- detail content depends on state set by the opener -->
-<dialog id="detail"><header><h2 id="dn"></h2><button commandfor="detail" command="close" aria-label="Close"></button></header>
+<dialog id="detail" aria-labelledby="dn"><header><h2 id="dn"></h2><button commandfor="detail" command="close" aria-label="Close"></button></header>
   <p id="dp"></p><footer><button data-tm-tone="danger" commandfor="confirm" command="show-modal">Delete</button></footer>
-  <dialog id="confirm"><header><h3>Delete contact?</h3></header><p>This cannot be undone.</p><footer><button data-tm-variant="secondary" commandfor="confirm" command="close">Keep</button><button data-tm-tone="danger">Delete</button></footer></dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title"><header><h3 id="confirm-title">Delete contact?</h3></header><p>This cannot be undone.</p><footer><button data-tm-variant="secondary" commandfor="confirm" command="close">Keep</button><button data-tm-tone="danger">Delete</button></footer></dialog>
 </dialog>
-<dialog id="orphan"></dialog>
+<dialog id="orphan" aria-label="Orphan"></dialog>
 <script>
   document.getElementById('detail').addEventListener('toggle', e => { if (e.newState === 'open') {
     document.getElementById('dn').textContent = window.sel ?? ''; document.getElementById('dp').textContent = window.sel ? 'mira@okafor.io, +49 151 2345 6789' : ''; } });

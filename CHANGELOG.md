@@ -7,7 +7,9 @@ through `deprecated` in `vocab.json` first: the old name keeps working, `temper 
 
 ## Unreleased
 
-- temper-inspect `--why "<selector>"`: why an element looks as it does, as text, in place of the report. For each
+### temper-inspect: why an element looks as it does
+
+- `--why "<selector>"`: why an element looks as it does, as text, in place of the report. For each
   match, in the page or in the dialog or popover it is in: its box, what decides its size (a flex or grid parent,
   a max-width it is held at, what squeezes wrapping text), and for color, background, font, line-height,
   margin, padding, gap, border, radius, display, position, sizes, overflow and opacity the declaration that won
@@ -15,6 +17,22 @@ through `deprecated` in `vocab.json` first: the old name keeps working, `temper 
   (specificity, order, `!important`, a layer). Inherited values name the ancestor. Differences between widths
   and schemes are folded as findings are; `--why-props` picks the properties, `--json` has the same data. Exit
   code 2 when nothing matches. CLI only.
+
+### temper-inspect: the page as a screen reader gets it
+
+- `--outline` prints, instead of the findings, Chrome's accessibility tree as a short outline per state (the page,
+  each dialog, each popover): landmarks, headings and controls with their role, accessible name and the states that
+  matter (expanded, checked, selected, current, disabled, invalid, required, busy, heading level). Generic boxes are
+  left out, text a name already says is not repeated, runs of like siblings fold into one line with a count, and
+  each state is capped (`--outline-lines`, default 150). It is printed once, with what differs at other widths (a
+  navigation that becomes a drawer); `--json` carries the trees. Light scheme only unless `--schemes` is given, since
+  the tree does not depend on it. CLI only: the tree exists only over the DevTools protocol.
+- New checks, from the DOM, so they also run in the Vite plugin's `inspect` option: headings that skip a level,
+  no h1 or an empty heading (`heading`); no `main` landmark, more than one `main`, banner or contentinfo, landmarks
+  of one kind without names that tell them apart (`landmark`); a dialog, or a menu popover, without an accessible
+  name (`name`); visible text that is not part of the accessible name, WCAG 2.5.3 Label in Name (`label-in-name`);
+  a focusable element under `aria-hidden="true"` (`hidden-focus`). Severities in the
+  [README](packages/inspect/README.md).
 
 ## 0.5.0 (2026-11-29)
 

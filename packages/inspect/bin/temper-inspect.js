@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { dirname } from 'node:path';
 import { inspect, format } from '../lib/inspect.js';
+import { formatOutline } from '../lib/outline.js';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args.splice(i, 2)[1] : fallback; };
@@ -14,7 +15,10 @@ Loads each page in headless Chrome at each width and color scheme, opens every d
 and reports layout and accessibility problems as text: horizontal overflow, overlays stuck in a
 corner or outside the viewport, text contrast, clipped text, controls without a name, controls
 covered by other elements, images without alt, text painted over other text, content poking out of
-its box, text squeezed into a sliver, stretched images; the page's health: uncaught exceptions,
+its box, text squeezed into a sliver, stretched images; the page's structure: headings that skip a
+level, no h1, no main landmark, landmarks without names that tell them apart, dialogs without a name,
+visible text missing from the accessible name, focusable elements under aria-hidden; the page's
+health: uncaught exceptions,
 console errors, failed requests, broken images and fonts, quirks mode, a missing viewport tag, lang or
 title, duplicate ids and references to ids that do not exist, buttons that submit their form by
 accident, layout shift while loading; and the page's own CSS: declarations the browser dropped
@@ -47,13 +51,21 @@ Options:
                         (selector, file:line) and the ones that lost, with why. Exit code 2 when
                         nothing matches
   --why-props a,b       with --why: explain these properties instead (e.g. font-size,color)
+  --outline             print, instead of the findings, what a screen reader gets: per state an indented
+                        outline of landmarks, headings and controls with their names and states, from
+                        Chrome's accessibility tree; once, with what differs at other widths. Light
+                        scheme only unless --schemes is given. With --json: the trees as data.
+                        Exit code 0
+  --outline-lines 150   max lines per state in the outline
 
 Exit code 1 when there are errors.`);
   process.exit(args.length ? 0 : 2);
 }
 
 const widths = opt('widths', '1280,390').split(',').map(Number);
-const schemes = opt('schemes', 'light,dark').split(',');
+const outline = flag('outline'), outlineLines = Number(opt('outline-lines', '150'));
+// the tree does not depend on the color scheme: one is enough, unless asked for (the findings count below covers it)
+const schemes = opt('schemes', outline ? 'light' : 'light,dark').split(',');
 const settle = Number(opt('settle', '800'));
 const timeout = Number(opt('timeout', '30000'));
 const limit = Number(opt('limit', '8'));
@@ -81,8 +93,15 @@ try {
     console.log(json ? JSON.stringify(results, null, 2) : formatWhy(results, { allWhere: widths.flatMap(w => schemes.map(s => `${w} ${s}`)) }));
     process.exit(results.some(r => r.error || !r.count) ? 2 : 0);
   }
-  const { findings, sheets, shots } = await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers });
+  const { findings, sheets, shots, outlines } = await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers, outline });
   const allWhere = widths.flatMap(w => schemes.map(s => `${w} ${s}`));
+  if (outline) {
+    // instead of the findings: the outline is for reading a page, the findings for fixing one; mixed, each hides the other
+    const n = s => findings.filter(f => f.severity === s).length;
+    console.log(json ? JSON.stringify({ outlines, findings }, null, 2)
+      : `${formatOutline(outlines, { lines: outlineLines })}\n\nThe report has ${n('error')} error(s) and ${n('warning')} warning(s): run without --outline to see them.`);
+    process.exit(0);
+  }
   console.log(json ? JSON.stringify({ findings, sheets, shots }, null, 2) : format(findings, { verbose, limit, allWhere }));
   if (sheets.length && !json) {
     const dirs = [...new Set(shots.map(s => dirname(s.file)))];
