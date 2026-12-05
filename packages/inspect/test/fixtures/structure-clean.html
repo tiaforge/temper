@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Structure, clean</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../../../src/all.css">
+<style>
+  .wide-only { display: none; } @media (width >= 48rem) { .wide-only { display: block; } }
+  .narrow-only { display: block; } @media (width >= 48rem) { .narrow-only { display: none; } }
+  .ir { text-indent: -9999px; overflow: hidden; inline-size: 2rem; }
+</style>
+<script>
+  // a web component whose heading lives in its shadow root: the light DOM sees h2 then h4, the reader h2, h3, h4
+  customElements.define('x-card', class extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<h3>Card title</h3><slot></slot>'; }
+  });
+</script></head>
+<!-- Look-alikes of what structure-broken.html gets wrong, all fine: no structure check may fire here. -->
+<body data-tm-layout="stack" data-tm-pad="lg">
+<a href="#main" data-tm-sr-only>Skip to content</a>
+<header data-tm-layout="row"><strong>Caley</strong>
+  <!-- two navigations with names that tell them apart; one of each pair renders only at its width -->
+  <nav aria-label="Main" class="wide-only"><a href="#a">Mail</a> <a href="#b" aria-current="page">Contacts</a></nav>
+  <nav aria-label="Main" class="narrow-only"><a href="#a">Mail</a></nav>
+  <!-- icon and symbol buttons: their visible text is no label -->
+  <button aria-label="Close" type="button">×</button>
+  <button aria-label="Notifications" type="button">12</button>
+  <button aria-label="Close dialog" type="button"><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg><span data-tm-sr-only>Close the dialog</span></button>
+  <a href="#a" class="ir" aria-label="Caley home">Logo text moved out of view</a>
+</header>
+<main id="main">
+  <h1 id="a">Contacts</h1>
+  <!-- a visually hidden heading is still a heading -->
+  <h2 data-tm-sr-only id="b">Filters</h2>
+  <h3>Books</h3>
+  <h2>People</h2>
+  <x-card><h4>Inside the card</h4></x-card>
+  <div role="heading" aria-level="3">Recently added</div>
+  <h5 hidden>Not rendered</h5>
+  <div aria-hidden="true"><h6>Decoration</h6></div>
+  <!-- header, footer and aside inside an article are no landmarks; unnamed sections and forms are no regions -->
+  <article><header><h3>Ada Lovelace</h3></header><aside>Note</aside><footer>Added today</footer></article>
+  <article><header><h3>Grace Hopper</h3></header><footer>Added yesterday</footer></article>
+  <section><h3>One</h3></section><section><h3>Two</h3></section>
+  <form><input aria-label="Query"></form><form><input aria-label="Other query"></form>
+  <aside aria-label="Help"><p>Help</p></aside><aside aria-label="Tips"><p>Tips</p></aside>
+  <!-- names that contain the visible text: in other words, case or punctuation; a card link labelled by its title -->
+  <button aria-label="Send message" type="button">Send</button>
+  <button aria-label="12 unread mails" type="button">Mail <span>12</span></button>
+  <button aria-label="SAVE the draft" type="button">Save</button>
+  <a href="#a" aria-label="Ada Lovelace"><strong style="display: block">Ada Lovelace</strong><span style="display: block">ada@example.com</span></a>
+  <a href="#a" aria-labelledby="title-x more-x" id="more-x">Read more</a><span id="title-x">about pricing</span>
+  <label>E-mail <input aria-label="Email address"></label>
+  <label for="phone">Phone</label><input id="phone" aria-label="Phone number">
+  <!-- focusable-looking elements under aria-hidden that cannot be focused -->
+  <div aria-hidden="true"><a href="#a" tabindex="-1">Back</a><button disabled type="button">Old</button><span>Text</span></div>
+  <div aria-hidden="false"><a href="#a">Shown</a></div>
+  <div inert aria-hidden="true"><a href="#a">Inert</a></div>
+  <button commandfor="edit" command="show-modal" type="button">Edit</button>
+  <button popovertarget="menu" type="button" id="menu-button">Account</button>
+</main>
+<footer><p>Footer</p></footer>
+<dialog id="edit" aria-labelledby="edit-title"><header><h2 id="edit-title">Edit contact</h2><button commandfor="edit" command="close" aria-label="Close"></button></header><h3>Name</h3><p>The form for one contact goes here.</p></dialog>
+<div popover id="menu" role="menu" aria-labelledby="menu-button" data-tm-menu><button role="menuitem">Sign out</button></div>
+</body></html>

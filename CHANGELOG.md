@@ -5,6 +5,24 @@ All notable changes to `@tiaforge-ui/temper` and `@tiaforge-ui/temper-inspect`. 
 through `deprecated` in `vocab.json` first: the old name keeps working, `temper check` warns (TM112) and
 `temper check --fix` rewrites it.
 
+## Unreleased
+
+### temper-inspect: the page as a screen reader gets it
+
+- `--outline` prints, instead of the findings, Chrome's accessibility tree as a short outline per state (the page,
+  each dialog, each popover): landmarks, headings and controls with their role, accessible name and the states that
+  matter (expanded, checked, selected, current, disabled, invalid, required, busy, heading level). Generic boxes are
+  left out, text a name already says is not repeated, runs of like siblings fold into one line with a count, and
+  each state is capped (`--outline-lines`, default 150). It is printed once, with what differs at other widths (a
+  navigation that becomes a drawer); `--json` carries the trees. Light scheme only unless `--schemes` is given, since
+  the tree does not depend on it. CLI only: the tree exists only over the DevTools protocol.
+- New checks, from the DOM, so they also run in the Vite plugin's `inspect` option: headings that skip a level,
+  no h1 or an empty heading (`heading`); no `main` landmark, more than one `main`, banner or contentinfo, landmarks
+  of one kind without names that tell them apart (`landmark`); a dialog, or a menu popover, without an accessible
+  name (`name`); visible text that is not part of the accessible name, WCAG 2.5.3 Label in Name (`label-in-name`);
+  a focusable element under `aria-hidden="true"` (`hidden-focus`). Severities in the
+  [README](packages/inspect/README.md).
+
 ## 0.5.0 (2026-11-29)
 
 ### Breaking: every attribute is `data-tm-*`
