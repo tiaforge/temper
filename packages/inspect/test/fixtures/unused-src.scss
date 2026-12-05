@@ -1,0 +1,13 @@
+// a preprocessor's source: unused-a.html gets its output, as a dev server serves it
+$gap: 4px;
+
+.panel {
+  padding: $gap;
+  .used-inner { color: red; }
+
+  .dead-inner { color: blue; }
+}
+
+.scss-dead {
+  margin: 3px;
+}

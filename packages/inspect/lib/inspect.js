@@ -8,6 +8,7 @@ import { axOutline } from './outline.js';
 import { HELPERS, cropOf, withOverlay, screensOf } from './crop.js';
 import { faultRun } from './faults.js';
 export { inspectTab } from './connect.js'; // --connect: one tab of a running browser, as it is
+import { tally } from './unused.js';
 
 /**
  * Loads each URL at each width and color scheme, opens every dialog and popover one at a time, and
@@ -29,15 +30,17 @@ export { inspectTab } from './connect.js'; // --connect: one tab of a running br
  * `outline`: also read each state's accessibility tree (outline.js), once per width: it does not depend on the scheme.
  * `faults` (from faults.js parseFault): each one more state of every page, loaded again with that fault in place;
  * `faults` in the result says what each did.
- * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file, more?}>, outlines: Array<{url, state, width, tree}>, faults: Array}>}
+ * `unused`: also report the rules of the page's own CSS that matched no element in any state (unused.js), as `unused`.
+ * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file, more?}>, outlines: Array<{url, state, width, tree}>, faults: Array, unused?: object}>}
  */
 export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 'dark'], height = 900, settle = 800,
   overlays = true, browser, sheet, sheetRows = 3, cookies = [], headers = {}, timeout = 30000, retries = 2, outline = false,
-  onRetry = message => console.error(message), crops = true, limit = 8, verbose = false, screens = 5, faults = [] } = {}) {
+  onRetry = message => console.error(message), crops = true, limit = 8, verbose = false, screens = 5, faults = [],
+  unused = false } = {}) {
   const faulting = faultRun(faults);
   const share = [...new Set(urls.filter(u => u.startsWith('file:')).map(u => dirname(fileURLToPath(u))))];
   const b = await launch(browser ? browser.split(' ') : findBrowser(), { share, timeout });
-  const merged = new Map(), sheets = [], shotFiles = [], outlines = [];
+  const merged = new Map(), sheets = [], shotFiles = [], outlines = [], usage = unused ? tally() : null;
   const origins = [...new Set(urls.filter(u => /^https?:/.test(u)).map(u => new URL(u).origin))];
   const openPage = async () => {
     const page = await b.newPage();
@@ -73,6 +76,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
     }
     await page.evaluate('window.__tsi.prepare()');
     if (sheet) await page.evaluate(HELPERS);
+    const track = usage && await usage.begin(page, url);
     const take = async state => {
       if (!sheet) return;
       // Full size; the contact sheet scales it down when it lays it out.
@@ -106,6 +110,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
     const pageFound = await page.evaluate(`window.__tsi.check('page')`);
     found.push(...pageFound);
     await fx.look();
+    await track?.take('page');
     await tree('page', false);
     await take('page');
     await cropAll(pageFound);
@@ -117,6 +122,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
       if (!state) { rt.end(); continue; }
       const stateFound = await page.evaluate(`window.__tsi.check(${JSON.stringify(state)})`);
       found.push(...stateFound);
+      await track?.take(state);
       await tree(state, true);
       await take(state);
       await cropAll(stateFound);
@@ -129,11 +135,11 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
     found.push(...rt.findings().filter(f => !(f.code === 'request' && broken.has(f.resource))));
     // Last, as scrolling the page may load more (lazy images, an endless list): nothing is checked after it.
     await below('page', null);
-    const done = await fx.finish({ found, shots });
-    if (!fx.armed) return { ...done, trees, cropped };
+    const done = await fx.finish({ found, shots }), used = track && await track.result();
+    if (!fx.armed) return { ...done, trees, cropped, used };
     // a faulted state's findings were made as the page's and then renamed: their crops go with them
     const named = new Map(done.found.map(f => [keyOf(url, { ...f, state: 'page' }), keyOf(url, f)]));
-    return { ...done, trees, cropped: new Map([...cropped].flatMap(([key, c]) => named.has(key) ? [[named.get(key), c]] : [])) };
+    return { ...done, trees, used, cropped: new Map([...cropped].flatMap(([key, c]) => named.has(key) ? [[named.get(key), c]] : [])) };
   }
   const replaceable = e => e?.code === 'PAGE_LOST' || e?.code === 'COMMAND_TIMEOUT';
   try {
@@ -164,6 +170,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
             }
             shots.push(...result.shots);
             outlines.push(...result.trees.map(t => ({ url, width, ...t })));
+            if (result.used) usage.add(url, result.used);
             break;
           } catch (e) {
             if (!replaceable(e) || attempt >= retries) throw new Error(`${url} at ${width} ${scheme}: ${e.message}`, { cause: e });
@@ -181,7 +188,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
   } finally {
     await b.close();
   }
-  return { findings: [...merged.values()], sheets, shots: shotFiles, outlines, faults: faulting.report() };
+  return { findings: [...merged.values()], sheets, shots: shotFiles, outlines, faults: faulting.report(), ...usage && { unused: usage.report({ widths, schemes }) } };
 }
 
 /**

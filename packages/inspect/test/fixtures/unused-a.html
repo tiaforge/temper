@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unused CSS, first page</title>
+<link rel="stylesheet" href="unused.css">
+<!-- not the page's own: under node_modules, and from another origin (the test serves them; __OTHER__ is its origin) -->
+<link rel="stylesheet" href="/node_modules/unused-lib/lib.css">
+<link rel="stylesheet" href="__OTHER__/unused-lib.css" crossorigin>
+<!-- as a dev server injects a preprocessed file: its output, under the source's path (__FIXTURES__: this directory) -->
+<style data-vite-dev-id="__FIXTURES__unused-src.scss">
+.panel { padding: 4px; }
+.panel .used-inner { color: red; }
+.panel .dead-inner { color: blue; }
+.scss-dead { margin: 3px; }
+</style>
+</head>
+<body>
+  <main>
+    <p class="used used-2 used-a narrow darkonly">Text</p>
+    <div class="card spinner">Card</div>
+    <nav class="menu"><button type="button" aria-expanded="false">Menu</button></nav>
+    <div class="panel"><span class="used-inner">Panel</span></div>
+    <button type="button" commandfor="d" command="show-modal" id="open">Open</button>
+    <dialog id="d"></dialog>
+  </main>
+  <script>
+    // the dialog's content exists only once its button was clicked
+    document.getElementById('open').addEventListener('click', () => { document.getElementById('d').innerHTML = '<p class="in-dialog">Hello from the dialog</p>'; });
+    const menu = document.querySelector('.menu');
+    menu.querySelector('button').addEventListener('click', () => menu.classList.toggle('is-open'));
+    document.querySelector('.panel').addEventListener('click', e => { e.currentTarget.dataset.state = 'loading'; });
+    getComputedStyle(document.documentElement).getPropertyValue('--read-in-js');
+  </script>
+</body></html>

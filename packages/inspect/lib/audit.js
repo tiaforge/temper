@@ -288,7 +288,8 @@ export function install(opts) {
 
   // A small CSS scanner, enough to find rules and declarations with their lines: it skips comments, strings, url()
   // and balanced (), [] and {}, so a ';' or '}' inside them ends nothing. Items:
-  // { t: 'rule', sel, line, body }, { t: 'at', name, pre, line, body | null }, { t: 'decl', prop, value, line }.
+  // { t: 'rule', sel, line, body, end }, { t: 'at', name, pre, line, body | null, end }, { t: 'decl', prop, value, line }
+  // (end: the line of the closing '}').
   // Comments are left out of selectors and values. Parsing does not depend on context: inside any block, what ends at
   // '{' is a (nested) rule and what ends at ';' or '}' is a declaration; the checks decide what a block may hold.
   function parseCSS(text) {
@@ -335,14 +336,14 @@ export function install(opts) {
           const name = text.slice(i + 1).match(/^[\w-]*/)[0];
           i += 1 + name.length;
           const pre = until(';{}').trim();
-          if (text[i] === '{') { i++; items.push({ t: 'at', name: name.toLowerCase().replace(/^-(webkit|moz|ms|o)-/, ''), pre, line, body: block(false) }); }
+          if (text[i] === '{') { i++; items.push({ t: 'at', name: name.toLowerCase().replace(/^-(webkit|moz|ms|o)-/, ''), pre, line, body: block(false), end: lineAt(i - 1) }); }
           else { if (text[i] === ';') i++; items.push({ t: 'at', name: name.toLowerCase(), pre, line, body: null }); }
           continue;
         }
         // a custom property's value may hold {} and ends only at a top-level ';' or '}'
         const custom = /^--[^\s:;{}]*\s*:/.exec(text.slice(i, i + 200));
         const head = custom ? (i += custom[0].length, custom[0] + until(';}')) : until(';{}');
-        if (text[i] === '{') { i++; items.push({ t: 'rule', sel: head.trim().replace(/\s+/g, ' '), line, body: block(false) }); continue; }
+        if (text[i] === '{') { i++; items.push({ t: 'rule', sel: head.trim().replace(/\s+/g, ' '), line, body: block(false), end: lineAt(i - 1) }); continue; }
         if (text[i] === ';') i++;
         const colon = head.indexOf(':');
         if (!top && colon > 0) items.push({ t: 'decl', prop: head.slice(0, colon).trim(), value: head.slice(colon + 1).trim(), line });
@@ -1451,6 +1452,8 @@ export function install(opts) {
       current = null; scope = document.body;
       return out;
     },
+    // The stylesheet internals, for the --unused report (unused.js), which runs in the page after this
+    css: { sheets: () => sheets, unreadable: () => unreadable, splitList, nest, STATES, PSEUDO },
     async close() {
       for (const el of stack.reverse()) { try { el.matches('dialog') ? el.close() : el.hidePopover(); } catch {} }
       stack = []; current = null;

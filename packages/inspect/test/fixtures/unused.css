@@ -1,0 +1,30 @@
+/* --unused: the test (unused.test.js) relies on these lines */
+.used { color: green; }
+.dead-1 { color: red; }
+.dead-2 { color: red; }
+/* a comment between dead rules does not stop them folding into one range */
+.dead-3 { color: red; }
+.used-2 { color: green; }
+.card:hover { color: blue; }
+.ghost:hover { color: blue; }
+.card:not(:focus-visible) { outline: 0; }
+@media (max-width: 500px) { .narrow { color: blue; } }
+@media (prefers-color-scheme: dark) { .darkonly { color: white; } }
+@media (min-width: 1600px) { .wide { color: blue; } }
+@media print { .card { color: black; } }
+.in-dialog { font-weight: bold; }
+.second-only { color: purple; }
+.menu.is-open { display: block; }
+.menu [aria-expanded="true"] { color: red; }
+.panel[data-state="loading"] { opacity: 0.5; }
+.used-a { color: green; } .dead-same-line { color: red; } .dead-same-line-2 { color: red; }
+@media (min-width: 1px) {
+  .dead-in-media { color: red; }
+  .dead-in-media-2 { color: red; }
+}
+.spinner { animation: spin 1s; }
+@keyframes spin { to { rotate: 1turn; } }
+@keyframes never { to { opacity: 0; } }
+:root { --used-var: 1px; --dead-var: 2px; --read-in-js: 3px; }
+.used { margin: var(--used-var); }
+@font-face { font-family: "Nowhere Sans"; src: url(nowhere.woff2); }

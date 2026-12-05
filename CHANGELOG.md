@@ -59,6 +59,20 @@ through `deprecated` in `vocab.json` first: the old name keeps working, `temper 
   names the state. At the tab's own size and scheme; `--widths` and `--schemes` are emulated only in a tab no driver
   is attached to. Options that would mislead are refused. From Node: `inspectTab()`.
 
+### temper-inspect: `--unused`, the CSS rules that match nothing
+
+- `temper-inspect <urls…> --unused` lists the style rules of the page's own stylesheets that matched no element on
+  any of the pages, in any state (the page, each dialog and popover), width or scheme: by file, with line ranges
+  that can be deleted as they are (dead rules side by side, a whole `@media` when all of it is dead; a rule sharing
+  a line with a used one is marked for editing instead), and the source line of a rule a dev server serves
+  transformed. For a migration such as caley's from Pico, where 4,750 lines of old SCSS went down to 210, by reading.
+- It errs towards "used": states (`:hover`, `:checked`, `[open]`, a `:not()` holding one) are left out of the
+  selector; rules under a `@media` or `@supports` that held at no width or scheme checked (`print`, a wider screen)
+  are "not judged", with the reason; a rule that fails only for an ARIA state, or for a class, attribute or element
+  that the page's scripts mention (all scripts, read over the DevTools protocol), is "maybe unused" and listed apart.
+  Also `@keyframes`, `@font-face` families and custom properties nothing uses. A report, not findings: the exit
+  code does not change; `--json` carries it as `unused`.
+
 ## 0.5.0 (2026-11-29)
 
 ### Breaking: every attribute is `data-tm-*`

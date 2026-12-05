@@ -4,6 +4,7 @@ import { inspect, format } from '../lib/inspect.js';
 import { formatOutline } from '../lib/outline.js';
 import { parseFault } from '../lib/faults.js';
 import { inspectTab, refuseWithConnect } from '../lib/connect.js';
+import { formatUnused } from '../lib/unused.js';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args.splice(i, 2)[1] : fallback; };
@@ -46,7 +47,12 @@ Options:
                         and a crop per finding: the element, marked, with some context, in
                         <dir>/<page>/crops/ and named in the report
   --no-crops            with --sheet, do not write the crops
-  --json                print findings as JSON
+  --unused              also list the rules of the page's own CSS that matched no element on any of the
+                        pages, in any state, width or scheme checked, by file with line ranges; and
+                        @keyframes, @font-face and custom properties nothing uses. Only in the states the
+                        run reached: candidates to check before deleting, not a verdict. Does not change
+                        the exit code
+  --json                print findings as JSON (and the --unused report as "unused")
   --browser <cmd>       browser command (default: CHROME_PATH or the first Chrome/Chromium found)
   --cookie name=value   set a cookie for each page's origin before it loads, e.g. a session cookie
                         for pages behind a login (repeatable)
@@ -107,6 +113,7 @@ const sheet = opt('sheet');
 const json = flag('json'), verbose = flag('verbose'), overlays = !flag('no-overlays'), crops = !flag('no-crops');
 const asksWhy = args.includes('--why'), whySelector = opt('why'), whyProps = opt('why-props');
 const connect = opt('connect'), state = opt('state');
+const unused = flag('unused');
 
 try {
   if (given.has('connect')) refuseWithConnect([...given], args);
@@ -123,7 +130,7 @@ try {
     return [h.slice(0, i).trim(), h.slice(i + 1).trim()];
   }));
   const faults = ['fail', 'empty', 'delay', 'respond'].flatMap(kind => all(kind).map(spec => parseFault(kind, spec)));
-  if (faults.length && (asksWhy || outline)) throw new Error(`${asksWhy ? '--why' : '--outline'} does not go with the fault flags: it prints in place of the report that would show them.`);
+  if ((faults.length || unused) && (asksWhy || outline)) throw new Error(`${asksWhy ? '--why' : '--outline'} does not go with ${unused ? '--unused' : 'the fault flags'}: it prints in place of the report that would show ${unused ? 'it' : 'them'}.`);
   if (asksWhy) {
     if (!whySelector) throw new Error('--why needs a selector, e.g. --why "#list .card h2"');
     const { why, formatWhy } = await import('../lib/why.js');
@@ -132,9 +139,9 @@ try {
     console.log(json ? JSON.stringify(results, null, 2) : formatWhy(results, { allWhere: widths.flatMap(w => schemes.map(s => `${w} ${s}`)) }));
     process.exit(results.some(r => r.error || !r.count) ? 2 : 0);
   }
-  const { findings, sheets, shots, outlines, faults: did, where } = given.has('connect')
+  const { findings, sheets, shots, outlines, faults: did, where, unused: report } = given.has('connect')
     ? await inspectTab(connect, { url: args[0], state, sheet, timeout, widths: given.has('widths') ? widths : null, schemes: given.has('schemes') ? schemes : null })
-    : await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers, outline, crops, limit, verbose, faults });
+    : await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers, outline, crops, limit, verbose, faults, unused });
   const allWhere = where ?? widths.flatMap(w => schemes.map(s => `${w} ${s}`));
   if (outline) {
     // instead of the findings: the outline is for reading a page, the findings for fixing one; mixed, each hides the other
@@ -143,7 +150,8 @@ try {
       : `${formatOutline(outlines, { lines: outlineLines })}\n\nThe report has ${n('error')} error(s) and ${n('warning')} warning(s): run without --outline to see them.`);
     process.exit(0);
   }
-  console.log(json ? JSON.stringify({ findings, sheets, shots, ...(faults.length ? { faults: did } : {}) }, null, 2) : format(findings, { verbose, limit, allWhere }));
+  console.log(json ? JSON.stringify({ findings, sheets, shots, ...(faults.length ? { faults: did } : {}), ...report && { unused: report } }, null, 2) : format(findings, { verbose, limit, allWhere }));
+  if (report && !json) console.log('\n' + formatUnused(report, { limit }));
   if (sheets.length && !json) {
     const dirs = [...new Set(shots.map(s => dirname(s.file)))];
     console.log(`\nContact sheets (overview, scaled down):\n${sheets.map(f => '  ' + f).join('\n')}`);

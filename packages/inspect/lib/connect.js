@@ -21,6 +21,7 @@ const REFUSED = {
   'why-props': 'it goes with --why, which loads the page afresh',
   outline: 'it loads the page afresh to read the accessibility tree; run it without --connect',
   'outline-lines': 'it goes with --outline, which loads the page afresh',
+  unused: 'a rule is unused only across every page and state of a run; run it without --connect',
 };
 
 /** Throws for the first option (names without --) that does not go with --connect, or for more than one URL. */

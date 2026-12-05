@@ -1,0 +1,2 @@
+/* a library's sheet: never in the --unused report */
+.vendor-dead { color: red; }
