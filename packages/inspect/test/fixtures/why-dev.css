@@ -1,0 +1,5 @@
+/* --why on a dev server: the test server serves this file with lines added above it, as Vite does when it
+   inlines imports, so the line comes from this file (locateDecl) */
+.dev { color: teal; }
+.dev { padding: 4px; }
+.other { padding: 4px; }

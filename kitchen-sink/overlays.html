@@ -77,9 +77,9 @@
   </div>
 </main>
 
-<dialog id="tall" closedby="any">
+<dialog id="tall" aria-labelledby="tall-title" closedby="any">
   <header>
-    <h2>Terms of service</h2>
+    <h2 id="tall-title">Terms of service</h2>
     <button type="button" commandfor="tall" command="close" aria-label="Close"></button>
   </header>
   <p>Please read these terms before you continue. The header and the buttons stay where they are while this text scrolls.</p>
@@ -108,10 +108,10 @@
   </footer>
 </dialog>
 
-<dialog id="tall-form">
+<dialog id="tall-form" aria-labelledby="tall-form-title">
   <form method="dialog">
     <header>
-      <h2>New event</h2>
+      <h2 id="tall-form-title">New event</h2>
       <button type="button" commandfor="tall-form" command="close" aria-label="Close"></button>
     </header>
     <div data-tm-layout="stack" data-tm-gap="md">
@@ -134,8 +134,8 @@
   </form>
 </dialog>
 
-<dialog id="short" closedby="any">
-  <header><h2>Delete “Team retro”?</h2></header>
+<dialog id="short" aria-labelledby="short-title" closedby="any">
+  <header><h2 id="short-title">Delete “Team retro”?</h2></header>
   <p>This sends a cancellation to all guests.</p>
   <footer>
     <button type="button" commandfor="short" command="close" data-tm-variant="ghost">Keep</button>
@@ -143,9 +143,9 @@
   </footer>
 </dialog>
 
-<dialog id="details" data-tm-sheet="end" closedby="any">
+<dialog id="details" aria-labelledby="details-title" data-tm-sheet="end" closedby="any">
   <header>
-    <h2>Priya Raman</h2>
+    <h2 id="details-title">Priya Raman</h2>
     <button type="button" commandfor="details" command="close" aria-label="Close"></button>
   </header>
   <div data-tm-layout="row" data-tm-gap="md">
@@ -165,10 +165,10 @@
   </footer>
 </dialog>
 
-<dialog id="filters" data-tm-sheet="start" closedby="any">
+<dialog id="filters" aria-labelledby="filters-title" data-tm-sheet="start" closedby="any">
   <form method="dialog" data-tm-layout="stack">
     <header>
-      <h2>Filters</h2>
+      <h2 id="filters-title">Filters</h2>
       <button type="button" commandfor="filters" command="close" aria-label="Close"></button>
     </header>
     <fieldset data-tm-layout="stack" data-tm-gap="sm">
@@ -195,9 +195,9 @@
   </footer>
 </dialog>
 
-<dialog id="share" data-tm-sheet="narrow" closedby="any">
+<dialog id="share" aria-labelledby="share-title" data-tm-sheet="narrow" closedby="any">
   <header>
-    <h2>Share “Team retro”</h2>
+    <h2 id="share-title">Share “Team retro”</h2>
     <button type="button" commandfor="share" command="close" aria-label="Close"></button>
   </header>
   <label>Link <input value="https://cal.example.com/e/8f2c41" readonly></label>

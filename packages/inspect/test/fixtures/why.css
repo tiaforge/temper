@@ -1,0 +1,30 @@
+/* --why fixture: what wins and what loses, with their lines */
+body { font-family: Georgia, serif; margin: 0; }
+
+h2 { color: red; font-size: 2rem; }
+
+.card h2 {
+  color: #222;
+  font-size: 1.25rem;
+  margin: 0 0 8px;
+}
+
+.card { padding: 24px; border: 1px solid #ccc; border-radius: 8px; max-width: 300px; }
+
+@media (max-width: 600px) {
+  .card { padding: 8px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .card h2 { color: #eee; }
+}
+
+.tag { color: purple !important; }
+.card .tag { color: blue; }
+
+@layer base {
+  #lay { padding: 30px; }
+}
+.lay { padding: 4px; }
+
+.note { color: green; font-weight: 700; }

@@ -1,0 +1,29 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Contacts</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../../../src/all.css">
+<style>
+  @media (width < 48rem) { #main-nav { display: none; } }
+  @media (width >= 48rem) { #open-nav { display: none; } }
+</style></head>
+<!-- A small app page for --outline: a navigation that becomes a drawer on phones, a long list of like rows, a dialog. -->
+<body data-tm-layout="stack" data-tm-pad="lg">
+<header data-tm-layout="row">
+  <a href="#">Caley</a>
+  <nav id="main-nav" aria-label="Main"><a href="#">Mail</a> <a href="#" aria-current="page">Contacts</a></nav>
+  <button id="open-nav" popovertarget="drawer" type="button" aria-label="Open menu"></button>
+</header>
+<div popover id="drawer"><nav aria-label="Main"><a href="#">Mail</a> <a href="#" aria-current="page">Contacts</a></nav></div>
+<main data-tm-layout="stack">
+  <h1>Contacts</h1>
+  <p>All your <em>contacts</em>, sorted by name.</p>
+  <label>Search <input type="search" placeholder="Name or email"></label>
+  <label><input type="checkbox" checked> Favourites only</label>
+  <button type="button" disabled>Export</button>
+  <ul id="people"></ul>
+  <button commandfor="add" command="show-modal" type="button">Add contact</button>
+</main>
+<dialog id="add" aria-labelledby="add-title"><h2 id="add-title">Add contact</h2>
+  <form method="dialog"><label>Name <input required aria-invalid="true"></label><button>Save</button></form></dialog>
+<script>
+  for (const name of ['Ada Lovelace', 'Grace Hopper', 'Katherine Johnson', 'Margaret Hamilton', 'Radia Perlman', 'Barbara Liskov'])
+    document.getElementById('people').insertAdjacentHTML('beforeend', `<li><a href="#">${name}</a></li>`);
+</script>
+</body></html>

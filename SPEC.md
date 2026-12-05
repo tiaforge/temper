@@ -347,7 +347,8 @@ Lessons:
   in `style`), TM207 a space-scale value written out, TM208 restyled temper variant. Structure and accessibility (`structureRules`; they judge only what is
   certain, so an element holding a component, slot or rendered expression is skipped): TM113 `aria-label="TODO"`
   (the stub `--fix` writes where a label is missing; an error, so the build fails until it is replaced), TM114
-  dialog without a name, TM115 table without `<th>`, TM116 `data-tm-tooltip` on something that cannot take focus,
+  dialog without `aria-label` or `aria-labelledby` (a heading inside does not name it; reported whatever it holds,
+  since only the dialog element can carry the name; `--fix` points it at its heading), TM115 table without `<th>`, TM116 `data-tm-tooltip` on something that cannot take focus,
   and, in whole documents, TM117 skipped heading level, TM118 duplicate id, TM119 `popovertarget`, `commandfor`,
   `for`, `list` or `aria-*` pointing at a missing id (with "did you mean"), TM120 popover or dialog nothing opens;
   TM121 two solid buttons side by side; TM122 a `<button>` in a `data-tm-field` inside a wrapping `<label>` (its name

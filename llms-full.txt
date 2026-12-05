@@ -76,10 +76,16 @@ not type attributes written on elements; `temper check` checks those expressions
 11. To see the result, prefer `npx temper-inspect <dev-server-url>` (package
     `@tiaforge-ui/temper-inspect`, if installed) over screenshots. It opens every dialog and popover
     at a wide and a narrow width, in light and dark mode, and reports as text: overflow, misplaced overlays,
-    contrast, unlabeled controls, overlapping text, script errors, failed requests and CSS the browser
-    dropped. To judge how it looks, add
-    `--sheet <dir>`: one small image per page with every state at every width and scheme, plus each
-    state at full size in `<dir>/<page>/` for details.
+    contrast, unlabeled controls, heading and landmark structure, overlapping text, script errors, failed
+    requests and CSS the browser dropped. Its options answer what a report does not:
+    - `--sheet <dir>`: how it looks. One small image per page with every state, each state at full size in
+      `<dir>/<page>/`, and a crop of each finding's element.
+    - `--why "<selector>"`: why an element looks as it does, the rule (file:line) behind each style.
+    - `--outline`: what is on a page, as a screen reader gets it (landmarks, headings, controls).
+    - `--fail /api/x`, `--empty /api/x`, `--delay /api/x`: the page when that request fails, answers with
+      an empty list, or is still pending.
+    - `--connect <port>`: the tab of a running browser as it is, in a state you clicked your way into.
+    - `--unused`: CSS rules that match nothing on the pages given.
 
 ## Attributes
 
@@ -661,9 +667,9 @@ Only the first child bleeds; an image elsewhere in the card (or inside a link) s
 
 ```html
 <button commandfor="confirm" command="show-modal" data-tm-tone="danger">Delete…</button>
-<dialog id="confirm">
+<dialog id="confirm" aria-labelledby="confirm-title">
   <header>
-    <h2>Delete “Team retro”?</h2>
+    <h2 id="confirm-title">Delete “Team retro”?</h2>
     <button commandfor="confirm" command="close" aria-label="Close"></button>
   </header>
   <p>This sends a cancellation to all guests.</p>
@@ -935,9 +941,9 @@ anchor, so neither needs an id (a component used twice on a page).
 
 ```html
 <button commandfor="contact" command="show-modal">Details</button>
-<dialog id="contact" data-tm-sheet="end" closedby="any">
+<dialog id="contact" aria-labelledby="contact-title" data-tm-sheet="end" closedby="any">
   <header>
-    <h2>Priya Raman</h2>
+    <h2 id="contact-title">Priya Raman</h2>
     <button commandfor="contact" command="close" aria-label="Close"></button>
   </header>
   <dl data-tm-pairs><dt>Email</dt><dd>priya@raman.dev</dd></dl>

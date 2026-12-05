@@ -5,6 +5,87 @@ All notable changes to `@tiaforge-ui/temper` and `@tiaforge-ui/temper-inspect`. 
 through `deprecated` in `vocab.json` first: the old name keeps working, `temper check` warns (TM112) and
 `temper check --fix` rewrites it.
 
+## Unreleased
+
+### `temper check`: a heading inside a dialog is not its name
+
+- **More warnings on existing pages.** TM114 accepted a heading inside a `<dialog>` as its accessible name. It is
+  not one: without `aria-label` or `aria-labelledby` a screen reader announces only "dialog" when it opens (the
+  inspector's new `name` check reports the same on the rendered page). TM114 now asks for one of the two on every
+  dialog, also on one that holds a component or a snippet, since only the dialog element can carry the name; a
+  dialog with spread attributes is not judged. `temper check --fix` adds `aria-labelledby` where a heading is
+  inside: pointing at the heading's id, or, when it has none and the dialog has an id, at a new
+  `<dialog id>-title` on the heading.
+- The dialog recipes in the README and `llms-full.txt` carry `aria-labelledby`. The kitchen sink's seven dialogs got
+  it through `--fix`, and its index page a visually hidden `<h1>`.
+- `llms.txt` rule 11 lists the inspector's options (its limit is 17,200 bytes now).
+
+### temper-inspect: why an element looks as it does
+
+- `--why "<selector>"`: why an element looks as it does, as text, in place of the report. For each
+  match, in the page or in the dialog or popover it is in: its box, what decides its size (a flex or grid parent,
+  a max-width it is held at, what squeezes wrapping text), and for color, background, font, line-height,
+  margin, padding, gap, border, radius, display, position, sizes, overflow and opacity the declaration that won
+  (selector, `file:line`, also for a dev server's transformed CSS) and the ones that lost, with why
+  (specificity, order, `!important`, a layer). Inherited values name the ancestor. Differences between widths
+  and schemes are folded as findings are; `--why-props` picks the properties, `--json` has the same data. Exit
+  code 2 when nothing matches. CLI only.
+
+### temper-inspect: the page as a screen reader gets it
+
+- `--outline` prints, instead of the findings, Chrome's accessibility tree as a short outline per state (the page,
+  each dialog, each popover): landmarks, headings and controls with their role, accessible name and the states that
+  matter (expanded, checked, selected, current, disabled, invalid, required, busy, heading level). Generic boxes are
+  left out, text a name already says is not repeated, runs of like siblings fold into one line with a count, and
+  each state is capped (`--outline-lines`, default 150). It is printed once, with what differs at other widths (a
+  navigation that becomes a drawer); `--json` carries the trees. Light scheme only unless `--schemes` is given, since
+  the tree does not depend on it. CLI only: the tree exists only over the DevTools protocol.
+- New checks, from the DOM, so they also run in the Vite plugin's `inspect` option: headings that skip a level,
+  no h1 or an empty heading (`heading`); no `main` landmark, more than one `main`, banner or contentinfo, landmarks
+  of one kind without names that tell them apart (`landmark`); a dialog, or a menu popover, without an accessible
+  name (`name`); visible text that is not part of the accessible name, WCAG 2.5.3 Label in Name (`label-in-name`);
+  a focusable element under `aria-hidden="true"` (`hidden-focus`). Severities in the
+  [README](packages/inspect/README.md).
+
+### temper-inspect: a crop per finding, and what is below the fold
+
+- `--sheet` writes a crop per finding about an element: a small PNG of the element, outlined, with some of its
+  surroundings, taken at the first width and scheme where the finding occurs, with its dialog open. The report
+  names the file with the finding (`crop` in `--json`); at most `--limit` per check, info only with `--verbose`,
+  `--no-crops` turns them off. Looking at a 320×160 crop costs far less than a full screenshot.
+- `--sheet` shows what is below the fold: a page, an app's scrolling pane or a dialog that scrolls gets the screens
+  below the first (`-2.png`, `-3.png`, up to 5 screens), as a user sees them while scrolling: each starts above
+  what a sticky header covers, so nothing is lost under it. The contact sheet still shows the first screen and
+  says under it how tall the content is and which files show the rest.
+
+### temper-inspect: states it cannot reach by itself
+
+- `--fail <pattern>[=<status>|=offline]`, `--empty <pattern>`, `--delay <pattern>[=<ms>]` and
+  `--respond <pattern>=<body>|@<file>` each add one more state of every page, loaded again with that fault in place (in
+  the browser only), reported with what differs from the normal page. The injected failure is no finding; what the
+  page does in consequence is. A new check, `silent`: nothing tells the user that a request failed, that a list is
+  empty (or a failure shows as the empty list), or (info) that it is loading. A fault that matched no request is an
+  error naming the requests the page made.
+- `--connect <port|host:port|http://…|ws://…>` checks a tab of a running browser as it is, in the
+  state a driver (a Playwright test, an agent's browser tool, a person) brought it into: the page and every open
+  dialog and popover, without loading, opening or closing anything, and leaves the tab as found. `--state <name>`
+  names the state. At the tab's own size and scheme; `--widths` and `--schemes` are emulated only in a tab no driver
+  is attached to. Options that would mislead are refused. From Node: `inspectTab()`.
+
+### temper-inspect: `--unused`, the CSS rules that match nothing
+
+- `temper-inspect <urls…> --unused` lists the style rules of the page's own stylesheets that matched no element on
+  any of the pages, in any state (the page, each dialog and popover), width or scheme: by file, with line ranges
+  that can be deleted as they are (dead rules side by side, a whole `@media` when all of it is dead; a rule sharing
+  a line with a used one is marked for editing instead), and the source line of a rule a dev server serves
+  transformed. For a migration such as caley's from Pico, where 4,750 lines of old SCSS went down to 210, by reading.
+- It errs towards "used": states (`:hover`, `:checked`, `[open]`, a `:not()` holding one) are left out of the
+  selector; rules under a `@media` or `@supports` that held at no width or scheme checked (`print`, a wider screen)
+  are "not judged", with the reason; a rule that fails only for an ARIA state, or for a class, attribute or element
+  that the page's scripts mention (all scripts, read over the DevTools protocol), is "maybe unused" and listed apart.
+  Also `@keyframes`, `@font-face` families and custom properties nothing uses. A report, not findings: the exit
+  code does not change; `--json` carries it as `unused`.
+
 ## 0.5.0 (2026-11-29)
 
 ### Breaking: every attribute is `data-tm-*`

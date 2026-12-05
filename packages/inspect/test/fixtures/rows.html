@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Rows</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../../../src/all.css"></head>
 <body data-tm-layout="stack" data-tm-pad="lg">
 <button commandfor="f" command="show-modal">Open form</button>
-<dialog id="f"><header><h2>New contact</h2><button commandfor="f" command="close" aria-label="Close"></button></header>
+<dialog id="f" aria-labelledby="f-title"><header><h2 id="f-title">New contact</h2><button commandfor="f" command="close" aria-label="Close"></button></header>
   <fieldset><legend>Email</legend>
     <div data-tm-layout="row" data-tm-gap="xs"><input type="email" data-tm-grow aria-label="Email" value="mira@okafor.io">
       <select aria-label="Type"><option>Private</option><option>Work</option><option>Other</option></select>

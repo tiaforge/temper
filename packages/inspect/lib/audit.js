@@ -41,7 +41,12 @@ export function install(opts) {
   }
 
   // ── describing elements ──
-  function sel(el) {
+  // The elements each selector was made for (and each one without its quoted text, as overlay states are named), so
+  // the CLI can find a finding's element again to crop a screenshot of it: element(selector) below.
+  const made = new Map(), madeShort = new Map();
+  const remember = (map, s, el) => (map.get(s) ?? map.set(s, new Set()).get(s)).add(el);
+  const sel = el => { const s = describe(el); if (el) { remember(made, s, el); remember(madeShort, s.split(' "')[0], el); } return s; };
+  function describe(el) {
     if (!el || el === document.body) return 'body';
     if (el.id) return `${el.localName}#${el.id}`;
     let s = el.localName;
@@ -283,7 +288,8 @@ export function install(opts) {
 
   // A small CSS scanner, enough to find rules and declarations with their lines: it skips comments, strings, url()
   // and balanced (), [] and {}, so a ';' or '}' inside them ends nothing. Items:
-  // { t: 'rule', sel, line, body }, { t: 'at', name, pre, line, body | null }, { t: 'decl', prop, value, line }.
+  // { t: 'rule', sel, line, body, end }, { t: 'at', name, pre, line, body | null, end }, { t: 'decl', prop, value, line }
+  // (end: the line of the closing '}').
   // Comments are left out of selectors and values. Parsing does not depend on context: inside any block, what ends at
   // '{' is a (nested) rule and what ends at ';' or '}' is a declaration; the checks decide what a block may hold.
   function parseCSS(text) {
@@ -330,14 +336,14 @@ export function install(opts) {
           const name = text.slice(i + 1).match(/^[\w-]*/)[0];
           i += 1 + name.length;
           const pre = until(';{}').trim();
-          if (text[i] === '{') { i++; items.push({ t: 'at', name: name.toLowerCase().replace(/^-(webkit|moz|ms|o)-/, ''), pre, line, body: block(false) }); }
+          if (text[i] === '{') { i++; items.push({ t: 'at', name: name.toLowerCase().replace(/^-(webkit|moz|ms|o)-/, ''), pre, line, body: block(false), end: lineAt(i - 1) }); }
           else { if (text[i] === ';') i++; items.push({ t: 'at', name: name.toLowerCase(), pre, line, body: null }); }
           continue;
         }
         // a custom property's value may hold {} and ends only at a top-level ';' or '}'
         const custom = /^--[^\s:;{}]*\s*:/.exec(text.slice(i, i + 200));
         const head = custom ? (i += custom[0].length, custom[0] + until(';}')) : until(';{}');
-        if (text[i] === '{') { i++; items.push({ t: 'rule', sel: head.trim().replace(/\s+/g, ' '), line, body: block(false) }); continue; }
+        if (text[i] === '{') { i++; items.push({ t: 'rule', sel: head.trim().replace(/\s+/g, ' '), line, body: block(false), end: lineAt(i - 1) }); continue; }
         if (text[i] === ';') i++;
         const colon = head.indexOf(':');
         if (!top && colon > 0) items.push({ t: 'decl', prop: head.slice(0, colon).trim(), value: head.slice(colon + 1).trim(), line });
@@ -757,6 +763,7 @@ export function install(opts) {
     const group = (name, fn) => { try { fn(); } catch (e) { add('warning', 'internal', null, `temper-inspect's ${name} checks failed on this page and were skipped (${String(e?.message ?? e).slice(0, 160)}); the other checks ran. Please report it`); } };
     if (!current) { group('document', () => checkDocument(add)); group('stylesheet', () => checkStyles(add)); }
     group('geometry', () => checkGeometry(add, els));
+    group('structure', () => checkStructure(add, els));
   }
 
   function checkOverlay(state, el) {
@@ -792,6 +799,7 @@ export function install(opts) {
     }));
   });
 
+  let squeezeOf = null; // el -> what squeezes it, as the squeezed check words it; set by checkGeometry (for --why)
   function checkGeometry(add, els) {
     const styles = new Map(), st = el => { let s = styles.get(el); if (!s) styles.set(el, s = cs(el)); return s; };
     // colors are parsed by drawing them, which is slow, and a page uses few of them
@@ -1108,6 +1116,7 @@ export function install(opts) {
         if (/grid/.test(ps.display)) return `${anywhere} It sits in a grid column ${px(box(item).width)}px wide (grid-template-columns: ${ps.gridTemplateColumns.slice(0, 60)}): give that column a minimum (minmax(10rem, 1fr)).`;
         return anywhere;
       }
+      squeezeOf = el => { const item = squeezer(el); return item ? why(el, item, false).trim() : ''; }; // for --why
       for (const el of els) {
         const s = st(el);
         if (s.display === 'inline' || s.display === 'contents' || SKIP.has(el.tagName) || REPLACED.test(el.tagName)) continue;
@@ -1167,6 +1176,170 @@ export function install(opts) {
       const scale = fit === 'cover' ? Math.max(sx, sy) : fit === 'contain' ? Math.min(sx, sy) : fit === 'none' ? 1 : fit === 'scale-down' ? Math.min(1, sx, sy) : Math.max(sx, sy);
       if (scale >= 1.5 && Math.max(w - nw, h - nh) >= 40)
         add('info', 'upscaled', img, `image is shown ${scale.toFixed(1)}× its natural size (${nw}×${nh} shown at ${px(w)}×${px(h)}), so it looks blurry: use a larger file or srcset`);
+    }
+  }
+
+  // ── structure checks: what a screen reader user navigates by (headings, landmarks, names of dialogs, label in name) ──
+  // Read from the DOM, so they also run in the Vite plugin. What counts is what assistive technology gets: an element
+  // that renders, also a visually hidden one (a 1px heading), but nothing under aria-hidden="true" or inert, in a
+  // closed dialog or popover, or not rendered at this width. Each check stays silent where it cannot be sure.
+  function checkStructure(add, els) {
+    const exposed = el => scope.contains(el) && el.checkVisibility({ visibilityProperty: true }) && !el.closest('[aria-hidden="true"], [inert]');
+    const squash = s => s.replace(/\s+/g, ' ').trim();
+    const short = (s, n = 40) => { s = squash(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+    // The text a name from content gives, roughly as accname computes it: rendered text, alt of images, aria-label of
+    // descendants, CSS generated text; nothing hidden.
+    const textOf = el => {
+      if (el.nodeType === 3) return el.data;
+      if (el.nodeType !== 1 || el.getAttribute('aria-hidden') === 'true' || !el.checkVisibility({ visibilityProperty: true })) return '';
+      const label = el.getAttribute('aria-label')?.trim();
+      if (label) return ` ${label} `;
+      if (el.localName === 'img' || el.localName === 'area') return ` ${el.getAttribute('alt') ?? ''} `;
+      if (el.localName === 'svg') return ` ${el.querySelector(':scope > title')?.textContent ?? ''} `;
+      if (el.matches('input:not([type=checkbox], [type=radio]), select, textarea')) return ` ${el.value ?? ''} `;
+      const gen = p => { const c = getComputedStyle(el, p).content; return /^["']/.test(c) ? c.slice(1, -1) : ''; };
+      return ` ${gen('::before')}${[...el.childNodes].map(textOf).join('')}${gen('::after')} `;
+    };
+    const byIds = el => (el.getAttribute('aria-labelledby') ?? '').trim().split(/\s+/).filter(Boolean)
+      .map(id => document.getElementById(id)).filter(Boolean);
+    // the name an element gets from aria-labelledby or aria-label; referenced text counts even when it is hidden
+    // (accname), so a hidden element gives its textContent. An empty aria-labelledby falls through to aria-label.
+    const ariaName = el => squash(byIds(el).map(r => r.checkVisibility() ? textOf(r) : r.textContent).join(' ')) || squash(el.getAttribute('aria-label') ?? '');
+    // and the names that do not come from its content at all: title last
+    const ownName = el => ariaName(el) || squash(el.getAttribute('title') ?? '');
+    const roleOf = el => el.getAttribute('role')?.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+    const direct = !!current?.how?.direct; // opened without its button: text that the app fills in may be missing
+
+    // headings, in document order: a heading role wins over the tag, and a tag with another role is no heading
+    const headings = [...scope.querySelectorAll('h1, h2, h3, h4, h5, h6, [role=heading]')].filter(h => {
+      const role = roleOf(h);
+      return (role ? role === 'heading' : /^h[1-6]$/.test(h.localName)) && exposed(h);
+    }).map(h => {
+      const aria = parseInt(h.getAttribute('aria-level'));
+      return { el: h, level: aria >= 1 ? aria : /^h[1-6]$/.test(h.localName) ? +h.localName[1] : 2, text: ownName(h) || squash(textOf(h)) };
+    });
+    const hn = h => `h${h.level}${h.text ? ` "${short(h.text)}"` : ''}`;
+    // A web component's shadow root can hold the headings in between, which the light DOM does not show.
+    const shadows = [...scope.querySelectorAll('*')].filter(e => e.shadowRoot || (e.localName.includes('-') && customElements.get(e.localName)));
+    const between = (a, b) => shadows.some(s => (a.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) && (b.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_PRECEDING));
+    for (let k = 1; k < headings.length; k++) {
+      const [prev, h] = [headings[k - 1], headings[k]];
+      if (h.level > prev.level + 1 && !between(prev.el, h.el))
+        add('warning', 'heading', h.el, `${hn(h)} follows ${hn(prev)}: it skips level ${prev.level + 1}${h.level > prev.level + 2 ? `–${h.level - 1}` : ''}, so the outline a screen reader user navigates by has a gap; use h${prev.level + 1}, and CSS for its size`);
+    }
+    if (!direct) for (const h of headings) if (!h.text)
+      add('warning', 'heading', h.el, `is an empty heading: screen readers announce "heading level ${h.level}" and nothing else; give it text or remove it`);
+
+    if (!current) {
+      // the page: one h1 that says what it is
+      const ones = headings.filter(h => h.level === 1);
+      if (!headings.length) add('info', 'heading', null, 'the page has no headings, so screen reader users cannot jump through it by heading; give it an h1 that says what the page is, and h2s for its parts');
+      else if (!ones.length) add('warning', 'heading', headings[0].el, `the page has no h1: its outline starts at ${hn(headings[0])}; make the heading that says what the page is an h1`);
+      else if (ones.length > 1) add('info', 'heading', ones[1].el, `the page has ${ones.length} h1 headings (${ones.slice(0, 3).map(hn).join(', ')}${ones.length > 3 ? ', …' : ''}); one h1 that says what the page is, with h2s below it, gives a clearer outline`);
+
+      // landmarks: implicit roles as HTML-AAM maps them. header and footer are banner and contentinfo only when they
+      // belong to the page, not to an article, a section, a dialog or a popover.
+      const SECTIONING = 'article, aside, main, nav, section, dialog, [popover], [role=article], [role=complementary], [role=main], [role=navigation], [role=region], [role=dialog], [role=alertdialog]';
+      const landmarkOf = el => {
+        const role = roleOf(el);
+        if (role) return ['banner', 'navigation', 'main', 'complementary', 'contentinfo', 'region', 'form', 'search'].includes(role) && (!['region', 'form'].includes(role) || ownName(el)) ? role : null;
+        switch (el.localName) {
+          case 'main': return 'main';
+          case 'nav': return 'navigation';
+          case 'search': return 'search';
+          case 'aside': return !el.parentElement.closest(SECTIONING) || el.parentElement.closest('main, [role=main]') || ownName(el) ? 'complementary' : null;
+          case 'header': return el.parentElement.closest(SECTIONING) ? null : 'banner';
+          case 'footer': return el.parentElement.closest(SECTIONING) ? null : 'contentinfo';
+          case 'section': case 'form': return ownName(el) ? (el.localName === 'section' ? 'region' : 'form') : null;
+        }
+        return null;
+      };
+      const marks = [...document.querySelectorAll('main, nav, search, aside, header, footer, section, form, [role]')].filter(exposed)
+        .map(el => ({ el, role: landmarkOf(el) })).filter(m => m.role);
+      const byRole = Map.groupBy(marks, m => m.role);
+      const list = ms => ms.slice(0, 3).map(m => sel(m.el).split(' "')[0]).join(', ') + (ms.length > 3 ? ', …' : '');
+      if (!byRole.has('main')) {
+        const others = marks.filter(m => ['banner', 'navigation', 'contentinfo', 'complementary'].includes(m.role));
+        if (others.length) add('warning', 'landmark', null, `the page has no main landmark, but has ${[...new Set(others.map(m => m.role))].join(', ')}: screen reader users can jump to every part but the content; wrap it in <main>`);
+        else add('info', 'landmark', null, 'the page has no main landmark (<main>), so screen reader users cannot jump to its content');
+      }
+      for (const role of ['main', 'banner', 'contentinfo']) {
+        const ms = byRole.get(role) ?? [];
+        if (ms.length > 1) add('warning', 'landmark', ms[1].el, `is one of ${ms.length} ${role} landmarks (${list(ms)}); a page has one${role === 'main' ? ' visible <main>' : ` ${role === 'banner' ? '<header>' : '<footer>'} of its own (one inside an article or section is not a landmark)`}`);
+      }
+      // several landmarks of one kind need names that tell them apart (screen readers list them by role and name)
+      for (const role of ['navigation', 'complementary', 'region', 'form', 'search']) {
+        for (const [name, ms] of Map.groupBy(byRole.get(role) ?? [], m => ownName(m.el).toLowerCase())) {
+          if (ms.length < 2 || (role !== 'navigation' && role !== 'complementary' && role !== 'search' && !name)) continue;
+          add('warning', 'landmark', ms[1].el, `${ms.length} ${role} landmarks ${name ? `have the same name "${short(name)}"` : 'have no name'} (${list(ms)}), so a screen reader lists them as ${ms.length}× "${role}" with nothing to tell them apart; give each an aria-label (e.g. "Main", "Footer")`);
+        }
+      }
+    }
+
+    // dialogs, and popovers that are a dialog or a menu, need a name: it is what a screen reader says when one opens
+    const named = el => ownName(el) || (direct && el.hasAttribute('aria-labelledby')); // direct: the app may not have filled the heading in
+    for (const el of [...(current ? [current.el] : []), ...els]) {
+      const role = roleOf(el) || (el.localName === 'dialog' ? 'dialog' : '');
+      if (!['dialog', 'alertdialog', 'menu'].includes(role) || (role === 'menu' && !el.hasAttribute('popover')) || named(el)) continue;
+      const heading = el.querySelector('h1, h2, h3, h4, h5, h6, [role=heading]');
+      add(role === 'menu' ? 'info' : 'warning', 'name', el, `${role === 'menu' ? 'this menu' : `this ${role}`} has no accessible name, so a screen reader announces only "${role}" when it opens; ${
+        heading ? `point aria-labelledby at its heading${heading.id ? ` (aria-labelledby="${heading.id}")` : ''}` : role === 'menu' ? 'point aria-labelledby at the button that opens it' : 'add aria-label, or aria-labelledby pointing at its heading'}`);
+    }
+
+    // WCAG 2.5.3 Label in Name: where aria-label or aria-labelledby names a control, its visible label must be part of
+    // that name. Speech-input users say what they see ("click Send"); a name of "Submit form" does not answer to it.
+    // Visible text is split into the lines it shows on; a line counts as found when each of its words occurs in the
+    // name (case, spaces and punctuation aside). Only when no line is found is it reported, and only for lines with
+    // letters (not "×", "12" or an emoji, which are no label).
+    const flat = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    const words = s => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    // The lines of text `root` shows, without the text inside `skip` and without visually hidden text (sr-only: tiny
+    // and clipped, cut away by clip-path or clip, transparent, moved out of the box). Text under aria-hidden counts:
+    // it is seen, and seen text is what a speech-input user says.
+    const visibleLines = (root, skip) => {
+      const box = R(root), lines = [];
+      let last = null;
+      const hidden = node => {
+        for (let a = node.parentElement; a; a = a === root ? null : a.parentElement) {
+          if (!a.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return true;
+          const s = cs(a), r = R(a);
+          if ((r.width <= 2 || r.height <= 2) && s.overflow !== 'visible') return true;
+          if (/inset\(\s*50%|circle\(\s*0|polygon\(\s*0[^,]*,\s*0[^,]*,\s*0[^,]*\)/.test(s.clipPath) || (s.clip !== 'auto' && s.position === 'absolute') || rgba(s.color).a === 0) return true;
+        }
+        return false;
+      };
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let t; (t = walker.nextNode());) {
+        if (!t.data.trim() || skip?.some(s => s.contains(t)) || hidden(t)) continue;
+        const range = document.createRange(); range.selectNodeContents(t);
+        const r = range.getBoundingClientRect();
+        if (r.width < 1 || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom) continue;
+        if (last && r.top < last.bottom - 2) lines[lines.length - 1] += t.data;
+        else lines.push(t.data);
+        last = r;
+      }
+      return lines.map(squash).filter(l => /\p{L}/u.test(l));
+    };
+    const CONTENT = 'a[href], button, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=switch], [role=checkbox], [role=radio], [role=treeitem]';
+    for (const el of els) {
+      const field = el.matches('input:not([type=hidden], [type=button], [type=submit], [type=reset], [type=image]), select, textarea');
+      if (!(field ? el.labels?.length : el.matches(CONTENT)) || ['none', 'presentation'].includes(roleOf(el))) continue;
+      const name = ariaName(el);
+      if (!name) continue;
+      const lines = field ? [...el.labels].flatMap(l => visibleLines(l, [el, ...l.querySelectorAll('input, select, textarea, button')])) : visibleLines(el);
+      if (!lines.length) continue;
+      const n = flat(name);
+      if (lines.some(l => words(l).every(w => n.includes(w)))) continue;
+      const from = byIds(el).length && squash(byIds(el).map(r => r.textContent).join(' ')) ? 'aria-labelledby' : 'aria-label';
+      add('warning', 'label-in-name', el, `${field ? 'its label reads' : 'it reads'} "${short(lines[0])}", but its accessible name is "${short(name, 60)}" (from ${from}): speech-input users who say what they see cannot activate it, and screen readers say something else; make the name start with the visible text`);
+    }
+
+    // a focusable element under aria-hidden="true": the keyboard reaches it, and a screen reader then says nothing (or
+    // something without context). tabindex="-1" takes it out of the tab order, inert out of focus altogether.
+    for (const el of els) {
+      const hidden = el.closest('[aria-hidden="true"]');
+      if (!hidden || !el.matches(INTERACTIVE) || el.matches('[tabindex="-1"], :disabled') || el.closest('[inert]')) continue;
+      add('error', 'hidden-focus', el, `can get keyboard focus, but ${hidden === el ? 'it has' : `it is inside ${sel(hidden).split(' "')[0]}, which has`} aria-hidden="true", so screen readers say nothing when it is focused; remove aria-hidden, or take it out of focus (inert, or tabindex="-1")`);
     }
   }
 
@@ -1266,6 +1439,8 @@ export function install(opts) {
       current = { ...o, how };
       return `${o.kind} ${sel(o.el).split(' "')[0]}`;
     },
+    /** The overlay open(i) opened, or null: the CLI's --outline reads its part of the accessibility tree. */
+    overlay() { return current?.el ?? null; },
     // The overlays that are open right now (a user opened them), each checked as its own state, the way open(i) does.
     checkOpen() {
       const out = [];
@@ -1277,10 +1452,24 @@ export function install(opts) {
       current = null; scope = document.body;
       return out;
     },
+    // The stylesheet internals, for the --unused report (unused.js), which runs in the page after this
+    css: { sheets: () => sheets, unreadable: () => unreadable, splitList, nest, STATES, PSEUDO },
     async close() {
       for (const el of stack.reverse()) { try { el.matches('dialog') ? el.close() : el.hidePopover(); } catch {} }
       stack = []; current = null;
       await frames();
+    },
+    // for --why (lib/why.js): the overlays list() found, how the report names an element, and what squeezes it, in the
+    // squeezed check's words ('' when no flex or grid parent, table column or position does). A fresh geometry pass
+    // with no elements to check: its measurements are cached per pass, and the layout changes between states.
+    overlays() { return list.map(o => o.el); },
+    sel,
+    squeeze(el) { checkGeometry(() => {}, []); return squeezeOf(el); },
+    /** The element a finding's selector (or an overlay state's name without its kind) was made for: one still on the
+     * page, a rendered one if there is one. */
+    element(selector) {
+      const list = [...made.get(selector) ?? madeShort.get(selector) ?? []].filter(el => el.isConnected);
+      return list.find(el => el.checkVisibility()) ?? list[0] ?? null;
     },
   };
 }
