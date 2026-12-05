@@ -146,6 +146,74 @@ Faults are applied in the browser only (DevTools' `Fetch` domain): the dev serve
 apart from those answered with `--fail` or `--respond`, which never reach it. `--cookie` and `--header` still apply.
 In a faulted state the browser cache and service workers are bypassed, so every request is seen.
 
+## A tab as it is: `--connect`
+
+The inspector reaches the states it can by itself: the page as loaded, each dialog and popover with an opener,
+and the faults above. For everything else (a form after a failed submit, step 3 of a wizard, a filtered list), let
+whatever drives the browser (a Playwright test, an agent's browser tool, a person) bring the tab into the state,
+and check the tab as it is now:
+
+```sh
+npx temper-inspect --connect 9222                       # the tab of a browser started with --remote-debugging-port=9222
+npx temper-inspect --connect 9222 http://localhost:5173/contacts/ --state "form with errors"
+```
+
+- `--connect` takes a port (`9222`, on 127.0.0.1), `host:port`, an `http://` DevTools address, or a `ws://` browser
+  endpoint (`webSocketDebuggerUrl` from `/json/version`, or Puppeteer's `browser.wsEndpoint()`; not Playwright's
+  `wsEndpoint()`, which speaks Playwright's own protocol: give Playwright's browser a debugging port instead).
+- Which tab: with a URL, the tab showing it (the fragment does not count), else the tab whose URL starts with it;
+  without one, the only tab (blank tabs and the browser's own pages do not count). When that is not exactly one tab,
+  the tabs are listed with URL and title and the exit code is 2: it never picks one of several.
+- Nothing is loaded, reloaded, opened or closed. Checked are the page and every open dialog and popover, each as its
+  own state, as temper's Vite plugin does; while a modal dialog is open, the page behind it is inert and only the
+  dialog is checked. No other dialog or popover is opened.
+- `--state <name>` names the state in the report and in `--json` (`form with errors`; an open dialog in it is
+  `form with errors, dialog dialog#edit`), so that several calls from one test can be told apart.
+- Width and scheme: by default only the tab's own, changing nothing; the report says which (`[1000 dark]`).
+  `--widths` and `--schemes` emulate each in turn without reloading and put the tab back afterwards, but only in a
+  tab no other DevTools client is attached to (a person's browser). A tab driven by Playwright or another DevTools
+  client is refused: Chrome keeps one emulation per tab, not one per client, so the inspector's would replace the
+  driver's, and when it ends the tab falls back to none: a Playwright page at 1000px, devicePixelRatio 2 and dark
+  would end up at its window's size, 1x and light. Set the size and scheme in the driver instead
+  (`page.setViewportSize`, `page.emulateMedia`) and run once for each. A page that reacts to its width (closes a menu
+  on resize) may also change its state; that is another reason the default changes nothing.
+- The tab is left as found: what the check puts into the page (`window.__tsi` and its helpers) is taken out again,
+  focus, scroll positions and open overlays are as before, and the tab and the browser stay open. Scrollbars are
+  not hidden here, as they are in the inspector's own browser. The stylesheet checks read the page's CSS as usual
+  (the audit fetches same-origin stylesheets once more, which the driver's network log shows).
+- Exceptions, console errors and failed requests are those that happen during the check: what happened before the
+  inspector attached (while the driver clicked its way there) cannot be known.
+- If the tab navigates away, closes or crashes during the check, the run fails and says so; unlike without
+  `--connect`, it is not repeated in a new tab, which would not be in the state.
+- `--sheet` writes a shot of the state at each checked width and scheme; the contact sheet is laid out in a headless
+  browser of its own (found as without `--connect`), so no tab or window opens in the attached browser.
+- Refused, since they would mislead: `--cookie` and `--header` (the tab has them already), `--browser`, `--settle`
+  (let the driver wait for the state), `--no-overlays`, the fault flags (in the driver, intercept the request
+  instead, e.g. Playwright's `page.route`), and more than one URL.
+
+In a Playwright test, start the browser with a debugging port and call the inspector where the state is set up
+(from Node, `inspectTab` saves spawning the CLI):
+
+```js
+import { chromium } from 'playwright';
+import { inspectTab, format } from '@tiaforge-ui/temper-inspect';
+
+const browser = await chromium.launch({ args: ['--remote-debugging-port=9222'] });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+await page.goto('http://localhost:5173/signup/');
+await page.fill('#email', 'not an address');
+await page.click('button[type=submit]');
+const { findings, where } = await inspectTab(9222, { url: page.url(), state: 'form with errors' });
+console.log(format(findings, { allWhere: where }));
+// the test carries on: the tab is as it was
+await page.fill('#email', 'ada@example.com');
+```
+
+`inspectTab(where, { url, state, widths, schemes, sheet, timeout })` returns `{ findings, where, tab, sheets, shots }`.
+An agent that drives a browser by other means (its own browser tool, `chrome --remote-debugging-port=9222` it
+started) does the same between its steps: bring the page into the state, run
+`npx temper-inspect --connect 9222 <its URL> --state "<what it did>"`, read the report, go on.
+
 It needs no npm dependencies. It drives an installed Chrome or Chromium over the DevTools protocol,
 using Node's built-in WebSocket (Node 22+). It finds the browser through `CHROME_PATH`, `--browser`,
 common binary names, or Flatpak (`com.google.Chrome`, `org.chromium.Chromium`). Each run uses a fresh,

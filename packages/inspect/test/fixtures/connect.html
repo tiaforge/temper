@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signup</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 1rem; color: #111; background: #fff; }
+  @media (prefers-color-scheme: dark) { body { color: #eee; background: #111; } }
+  main { max-width: 40rem; paddin-top: 0; } /* a dropped declaration: the stylesheet checks work in an attached tab */
+  .error { color: #f4b4b4; } /* too light on white: a contrast finding that only shows once the form has errors */
+  .long { height: 2000px; }
+  .wide-only { display: none; }
+  @media (min-width: 700px) { .wide-only { display: block; width: 650px; } }
+  @media (max-width: 500px) { .narrow-row { white-space: nowrap; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Signup</h1>
+  <form id="signup" novalidate>
+    <label for="email">Email</label>
+    <input id="email" name="email">
+    <p id="email-error" class="error" hidden>Enter an email address with an @.</p>
+    <button type="submit">Sign up</button>
+  </form>
+  <button type="button" commandfor="edit" command="show-modal">Edit profile</button>
+  <button type="button" popovertarget="tips">Tips</button>
+  <div id="tips" popover><p>Use your work address.</p><button type="button"><svg width="16" height="16"></svg></button></div>
+  <div class="long"></div>
+</main>
+<dialog id="edit">
+  <h2>Edit profile</h2>
+  <input placeholder="Name">
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<script>
+  console.error('logged before the check'); // before temper-inspect attaches: not reported
+  document.getElementById('signup').addEventListener('submit', e => {
+    e.preventDefault();
+    const email = document.getElementById('email');
+    document.getElementById('email-error').hidden = email.value.includes('@');
+  });
+</script>
+</body>
+</html>

@@ -5,6 +5,7 @@ import { launch, findBrowser } from './cdp.js';
 import { install } from './audit.js';
 import { watchRuntime, AUDIT_URL } from './runtime.js';
 import { faultRun } from './faults.js';
+export { inspectTab } from './connect.js'; // --connect: one tab of a running browser, as it is
 
 /**
  * Loads each URL at each width and color scheme, opens every dialog and popover one at a time, and
@@ -168,7 +169,7 @@ export const NO_GUTTERS = `(() => {
 const slugOf = url => new URL(url).pathname.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'index';
 
 /** Writes each screenshot at full size into `<dir>/<page slug>/`, named after its state, width and scheme. */
-function writeShots(url, shots, dir) {
+export function writeShots(url, shots, dir) {
   const sub = join(dir, slugOf(url));
   mkdirSync(sub, { recursive: true });
   const states = [...new Set(shots.map(s => s.state))];
@@ -182,7 +183,7 @@ function writeShots(url, shots, dir) {
 }
 
 /** Lays the screenshots out in a grid (rows: states, columns: width × scheme) and screenshots that page. */
-async function writeSheets(page, url, shots, dir, rowsPerSheet) {
+export async function writeSheets(page, url, shots, dir, rowsPerSheet) {
   mkdirSync(dir, { recursive: true });
   const columns = [...new Set(shots.map(s => s.column))];
   const states = [...new Set(shots.map(s => s.state))];

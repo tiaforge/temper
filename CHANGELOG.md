@@ -13,6 +13,11 @@ through `deprecated` in `vocab.json` first: the old name keeps working, `temper 
   page does in consequence is. A new check, `silent`: nothing tells the user that a request failed, that a list is
   empty (or a failure shows as the empty list), or (info) that it is loading. A fault that matched no request is an
   error naming the requests the page made.
+- temper-inspect: `--connect <port|host:port|http://…|ws://…>` checks a tab of a running browser as it is, in the
+  state a driver (a Playwright test, an agent's browser tool, a person) brought it into: the page and every open
+  dialog and popover, without loading, opening or closing anything, and leaves the tab as found. `--state <name>`
+  names the state. At the tab's own size and scheme; `--widths` and `--schemes` are emulated only in a tab no driver
+  is attached to. Options that would mislead are refused. From Node: `inspectTab()`.
 
 ## 0.5.0 (2026-11-29)
 
