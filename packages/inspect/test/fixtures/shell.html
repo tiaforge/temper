@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shell</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../../../src/all.css">
+<style>
+  /* an app shell: the document does not scroll, its main pane does */
+  body { height: 100dvh; margin: 0; display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+  .top { padding: .75rem 1rem; border-block-end: 1px solid var(--tm-border); }
+  main { overflow: auto; padding: 1rem; }
+  .rows { height: 2400px; background: repeating-linear-gradient(var(--tm-fill) 0 100px, transparent 100px 200px); }
+  .faint { color: #bbb }
+  .end { height: 40px; background: #00ff00; } /* the test looks for it in the screens below the first */
+</style></head>
+<body>
+<div class="top"><strong>Shell fixture</strong></div>
+<main><p>Top of the pane.</p><div class="rows"></div><p class="faint" id="bottom">The last line of the pane, too light.</p><div class="end"></div></main>
+</body></html>

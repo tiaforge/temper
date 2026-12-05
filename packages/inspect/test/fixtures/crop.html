@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Crop</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../../../src/all.css">
+<style>
+  /* no lang on <html>: a finding about no element. A sticky header that must not hide what is under it in the
+     screens below the first, a long page, a faint line far down, one in a scrolling box and a tall faint block */
+  .bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 1rem; align-items: center; padding: .5rem 1rem; background: var(--tm-surface); border-block-end: 1px solid var(--tm-border); }
+  .faint { color: #bbb }
+  .spacer { height: 2200px; background: repeating-linear-gradient(var(--tm-fill) 0 100px, transparent 100px 200px); }
+  .box { height: 160px; overflow: auto; border: 1px solid var(--tm-border); }
+  .tall { height: 1400px; }
+  #long .body { max-height: 50vh; overflow: auto; }
+  .end { height: 40px; background: #00ff00; } /* the test looks for it in the screens below the first */
+</style></head>
+<body>
+<header class="bar"><strong>Crop fixture</strong><button data-tm-icon data-tm-variant="ghost"><svg width="16" height="16"><circle cx="8" cy="8" r="6"/></svg></button>
+  <button commandfor="long" command="show-modal">Terms</button></header>
+<main data-tm-layout="stack" data-tm-pad="lg">
+  <p>Top of the page.</p>
+  <div class="spacer"></div>
+  <p class="faint" id="far">This line is far down the page and too light.</p>
+  <div class="box"><div style="height: 600px"></div><p class="faint" id="inbox">Light text at the bottom of a scrolling box.</p></div>
+  <div class="faint tall" id="tall">A tall block of light text.</div>
+  <p>End of the page.</p>
+  <div class="end"></div>
+</main>
+<dialog id="long"><header><h2>Terms</h2><button commandfor="long" command="close" aria-label="Close"></button></header>
+  <div class="body"><p>Start of the terms.</p><div style="height: 900px"></div><p class="faint" id="fine">The fine print, at the bottom.</p></div>
+</dialog>
+</body></html>

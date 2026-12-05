@@ -34,7 +34,11 @@ Options:
   --limit 8             max lines per check and state
   --sheet <dir>         also write contact sheets: one PNG per page showing every state (page, each
                         dialog and popover) at every width and scheme, 3 states per image, scaled
-                        down; plus each state at full size in <dir>/<page>/ for a closer look
+                        down; plus each state at full size in <dir>/<page>/ for a closer look (a
+                        page or dialog that scrolls: also the screens below the first, -2.png …),
+                        and a crop per finding: the element, marked, with some context, in
+                        <dir>/<page>/crops/ and named in the report
+  --no-crops            with --sheet, do not write the crops
   --json                print findings as JSON
   --browser <cmd>       browser command (default: CHROME_PATH or the first Chrome/Chromium found)
   --cookie name=value   set a cookie for each page's origin before it loads, e.g. a session cookie
@@ -52,7 +56,7 @@ const timeout = Number(opt('timeout', '30000'));
 const limit = Number(opt('limit', '8'));
 const browser = opt('browser');
 const sheet = opt('sheet');
-const json = flag('json'), verbose = flag('verbose'), overlays = !flag('no-overlays');
+const json = flag('json'), verbose = flag('verbose'), overlays = !flag('no-overlays'), crops = !flag('no-crops');
 
 try {
   const cookies = all('cookie').map(c => {
@@ -65,13 +69,13 @@ try {
     if (i < 1) throw new Error(`--header needs "Name: value", got "${h ?? ''}"`);
     return [h.slice(0, i).trim(), h.slice(i + 1).trim()];
   }));
-  const { findings, sheets, shots } = await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers });
+  const { findings, sheets, shots } = await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers, crops, limit, verbose });
   const allWhere = widths.flatMap(w => schemes.map(s => `${w} ${s}`));
   console.log(json ? JSON.stringify({ findings, sheets, shots }, null, 2) : format(findings, { verbose, limit, allWhere }));
   if (sheets.length && !json) {
     const dirs = [...new Set(shots.map(s => dirname(s.file)))];
     console.log(`\nContact sheets (overview, scaled down):\n${sheets.map(f => '  ' + f).join('\n')}`);
-    console.log(`Full-size screenshots (<state>-<width>-<scheme>.png):\n${dirs.map(d => '  ' + d + '/').join('\n')}`);
+    console.log(`Full-size screenshots (<state>-<width>-<scheme>.png; -2.png … the screens below the first):\n${dirs.map(d => '  ' + d + '/').join('\n')}`);
   }
   process.exit(findings.some(f => f.severity === 'error') ? 1 : 0);
 } catch (e) {
