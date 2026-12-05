@@ -1,17 +1,22 @@
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { join, dirname, isAbsolute, relative, sep } from 'node:path';
+import { join, dirname, basename, isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch, findBrowser } from './cdp.js';
 import { install } from './audit.js';
 import { watchRuntime, AUDIT_URL } from './runtime.js';
 import { axOutline } from './outline.js';
+import { HELPERS, cropOf, withOverlay, screensOf } from './crop.js';
 
 /**
  * Loads each URL at each width and color scheme, opens every dialog and popover one at a time, and
  * returns merged findings. With `sheet` (a directory), it also writes contact sheets: one PNG per URL
  * (split into parts of `sheetRows` states) showing every state at every width and scheme, scaled down for an
  * overview, and next to them each state at full size (`<dir>/<page>/<state>-<width>-<scheme>.png`, 1 CSS px = 1 px),
- * to look at details the sheet is too small for.
+ * to look at details the sheet is too small for. A state that scrolls (a long page, an app shell's pane, a dialog with
+ * more content than fits) also gets the screens below the first, up to `screens` in all (`-2.png`, … next to its file).
+ * With `crops` (default on), each finding about an element also gets a crop: a small PNG of the element, marked, with
+ * some context (`finding.crop`), taken at the first width and scheme where it occurs, at most `limit` per check and
+ * state (as the text report shows them), info findings only when `verbose`.
  * Besides the in-page audit, each tab reports what only DevTools sees (runtime.js): exceptions, console errors and
  * failed requests, each in the state during which it happened. A finding with `resource` names the URL it is about.
  * `cookies` ([{ name, value }]) are set for the origin of every http(s) URL before it loads, and `headers`
@@ -20,11 +25,11 @@ import { axOutline } from './outline.js';
  * a dev server restarts and the page reloads itself) is replaced by a new one and the step is run again, up to
  * `retries` times; `onRetry(message)` hears about it (default: printed to stderr).
  * `outline`: also read each state's accessibility tree (outline.js), once per width: it does not depend on the scheme.
- * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file}>, outlines: Array<{url, state, width, tree}>}>}
+ * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file, more?}>, outlines: Array<{url, state, width, tree}>}>}
  */
 export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 'dark'], height = 900, settle = 800,
   overlays = true, browser, sheet, sheetRows = 3, cookies = [], headers = {}, timeout = 30000, retries = 2, outline = false,
-  onRetry = message => console.error(message) } = {}) {
+  onRetry = message => console.error(message), crops = true, limit = 8, verbose = false, screens = 5 } = {}) {
   const share = [...new Set(urls.filter(u => u.startsWith('file:')).map(u => dirname(fileURLToPath(u))))];
   const b = await launch(browser ? browser.split(' ') : findBrowser(), { share, timeout });
   const merged = new Map(), sheets = [], shotFiles = [], outlines = [];
@@ -42,7 +47,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
   // One width and scheme of one URL: the page, then each overlay. Findings and screenshots only count once the
   // whole step went through, so a step that is run again does not leave half a step behind.
   async function step(page, url, width, scheme) {
-    const found = [], shots = [], trees = [], rt = page.runtime;
+    const found = [], shots = [], trees = [], cropped = new Map(), rt = page.runtime;
     const tree = outline && scheme === schemes[0] ? async (state, overlay) => trees.push({ state, tree: await axOutline(page, overlay) }) : async () => {};
     rt.reset(url);
     await page.goto(url, { width, height, scheme, settle });
@@ -60,6 +65,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
       await page.evaluate(`window.__tsiSources = ${JSON.stringify(texts)}`);
     }
     await page.evaluate('window.__tsi.prepare()');
+    if (sheet) await page.evaluate(HELPERS);
     const take = async state => {
       if (!sheet) return;
       // Full size; the contact sheet scales it down when it lays it out.
@@ -67,39 +73,79 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
       const scale = Math.min(0.5, 480 / width);
       shots.push({ state, column: `${width} ${scheme}`, width, scheme, data, w: Math.round(width * scale), h: Math.round(height * scale) });
     };
-    found.push(...await page.evaluate(`window.__tsi.check('page')`));
+    // A crop for each finding of this state that has none yet (from an earlier width or scheme), up to `limit` per check
+    // and severity: so every finding the text report shows has one. Taken while the state is open.
+    const cropAll = async list => {
+      const group = f => e => e.url === url && e.state === f.state && e.code === f.code && e.severity === f.severity;
+      const want = f => {
+        if (!f.selector || (f.severity === 'info' && !verbose)) return false;
+        const key = keyOf(url, f);
+        if (merged.get(key)?.crop || cropped.has(key)) return false;
+        return [...merged.values()].filter(e => e.crop && group(f)(e)).length + [...cropped.values()].filter(group(f)).length < limit;
+      };
+      if (!sheet || !crops || !list.some(want)) return;
+      await withOverlay(page, async () => {
+        for (const f of list) if (want(f)) {
+          const c = await cropOf(page, f);
+          if (c) cropped.set(keyOf(url, f), { url, state: f.state, code: f.code, severity: f.severity, ...c });
+        }
+      });
+    };
+    // The screens below the first of a state that scrolls, added to its shot.
+    const below = async (state, overlay) => {
+      const shot = sheet && shots.findLast(s => s.state === state);
+      if (shot) Object.assign(shot, await screensOf(page, overlay, { width, height, max: screens }) ?? {});
+    };
+    const pageFound = await page.evaluate(`window.__tsi.check('page')`);
+    found.push(...pageFound);
     await tree('page', false);
     await take('page');
+    await cropAll(pageFound);
     const count = await page.evaluate('window.__tsi.list()');
     for (let i = 0; i < count; i++) {
       rt.begin(); // what the opener's handlers throw or request belongs to the overlay, once its name is known
       const state = await page.evaluate(`window.__tsi.open(${i})`);
       rt.claim(state);
       if (!state) { rt.end(); continue; }
-      found.push(...await page.evaluate(`window.__tsi.check(${JSON.stringify(state)})`));
+      const stateFound = await page.evaluate(`window.__tsi.check(${JSON.stringify(state)})`);
+      found.push(...stateFound);
       await tree(state, true);
       await take(state);
+      await cropAll(stateFound);
+      await below(state, state.slice(state.indexOf(' ') + 1));
       await page.evaluate(`window.__tsi.close(${i})`);
       rt.end();
     }
     // A broken <img> is reported by the page with its element; its failed request would say the same again.
     const broken = new Set(found.filter(f => f.code === 'image' && f.resource).map(f => f.resource));
     found.push(...rt.findings().filter(f => !(f.code === 'request' && broken.has(f.resource))));
-    return { found, shots, trees };
+    // Last, as scrolling the page may load more (lazy images, an endless list): nothing is checked after it.
+    await below('page', null);
+    return { found, shots, trees, cropped };
   }
   const replaceable = e => e?.code === 'PAGE_LOST' || e?.code === 'COMMAND_TIMEOUT';
   try {
     let page = await openPage();
     for (const url of urls) {
       const shots = []; // { state, column, data, width, height }
+      const cropNo = new Map(); // code -> crops written for this URL
       for (const width of widths) for (const scheme of schemes) {
         for (let attempt = 0; ; attempt++) {
           try {
             const result = await step(page, url, width, scheme);
             for (const f of result.found.map(f => locateDecl(f, url))) {
               // a finding about no element (an exception, a console error, the document) is told apart by its message
-              const key = [url, f.state, f.severity, f.code, f.selector, f.selector ? '' : f.message].join('\u0000');
+              const key = keyOf(url, f);
               const entry = merged.get(key) ?? { url, ...f, where: [] };
+              const c = !entry.crop && result.cropped.get(key);
+              if (c) {
+                const n = (cropNo.get(f.code) ?? 0) + 1, dir = join(sheet, slugOf(url), 'crops');
+                cropNo.set(f.code, n);
+                mkdirSync(dir, { recursive: true });
+                const file = join(dir, `${f.code}-${n}-${width}-${scheme}.png`);
+                writeFileSync(file, Buffer.from(c.data, 'base64'));
+                entry.crop = { file, width, scheme, ...c.note && { note: c.note } };
+              }
               const at = `${width} ${scheme}`;
               if (!entry.where.includes(at)) entry.where.push(at);
               if (!merged.has(key)) merged.set(key, entry);
@@ -116,8 +162,8 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
         }
       }
       if (sheet && shots.length) {
+        shotFiles.push(...writeShots(url, shots, sheet)); // first: the sheet names the files of the screens below
         sheets.push(...await writeSheets(page, url, shots, sheet, sheetRows));
-        shotFiles.push(...writeShots(url, shots, sheet));
       }
     }
   } finally {
@@ -164,9 +210,14 @@ export const NO_GUTTERS = `(() => {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];
 })()`;
 
+const keyOf = (url, f) => [url, f.state, f.severity, f.code, f.selector, f.selector ? '' : f.message].join('\u0000');
+
 const slugOf = url => new URL(url).pathname.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'index';
 
-/** Writes each screenshot at full size into `<dir>/<page slug>/`, named after its state, width and scheme. */
+/**
+ * Writes each screenshot at full size into `<dir>/<page slug>/`, named after its state, width and scheme; the screens
+ * below the first of a state that scrolls get `-2`, `-3`, … (the shot's `more`).
+ */
 function writeShots(url, shots, dir) {
   const sub = join(dir, slugOf(url));
   mkdirSync(sub, { recursive: true });
@@ -176,7 +227,12 @@ function writeShots(url, shots, dir) {
   return shots.map(s => {
     const file = join(sub, `${name(s.state)}-${s.width}-${s.scheme}.png`);
     writeFileSync(file, Buffer.from(s.data, 'base64'));
-    return { url, state: s.state, width: s.width, scheme: s.scheme, file };
+    s.files = [file, ...(s.more ?? []).map((data, i) => {
+      const f = file.replace(/\.png$/, `-${i + 2}.png`);
+      writeFileSync(f, Buffer.from(data, 'base64'));
+      return f;
+    })];
+    return { url, state: s.state, width: s.width, scheme: s.scheme, file, ...s.more && { more: s.files.slice(1), height: s.height, shown: s.shown } };
   });
 }
 
@@ -187,6 +243,10 @@ async function writeSheets(page, url, shots, dir, rowsPerSheet) {
   const states = [...new Set(shots.map(s => s.state))];
   const slug = slugOf(url);
   const esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+  // Only the first screen is in the sheet (a 6,000px page scaled into a cell shows nothing): say what is below it, and where.
+  const px = n => n.toLocaleString('en-US') + 'px';
+  const below = s => !s.more ? '' : `<p>↓ ${px(s.height)} tall${s.shown < s.height ? `, the shots show ${px(s.shown)}` : ''};
+    ${s.more.length} more screen${s.more.length > 1 ? 's' : ''}: ${esc(basename(s.files[1]))}${s.more.length > 1 ? ` to -${s.more.length + 1}.png` : ''}</p>`;
   const files = [];
   for (let part = 0; part * rowsPerSheet < states.length; part++) {
     const rows = states.slice(part * rowsPerSheet, (part + 1) * rowsPerSheet);
@@ -196,11 +256,12 @@ async function writeSheets(page, url, shots, dir, rowsPerSheet) {
       th { text-align: left; font-weight: 600; padding: 0 2px; }
       td { vertical-align: top; } td img { display: block; border: 1px solid #b8b8bf; }
       td.empty { color: #888; } th.state { max-width: 9rem; word-break: break-word; }
+      td p { margin: 4px 0 0; color: #555; overflow-wrap: anywhere; }
     </style></head><body><table>
       <tr><th></th>${columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr>
       ${rows.map(state => `<tr><th class="state">${esc(state)}</th>${columns.map(c => {
         const s = shots.find(x => x.state === state && x.column === c);
-        return s ? `<td><img src="data:image/png;base64,${s.data}" width="${s.w}" height="${s.h}"></td>` : '<td class="empty">not shown</td>';
+        return s ? `<td style="width: ${s.w}px"><img src="data:image/png;base64,${s.data}" width="${s.w}" height="${s.h}">${below(s)}</td>` : '<td class="empty">not shown</td>';
       }).join('')}</tr>`).join('')}
     </table></body></html>`;
     const { frameTree } = await page.send('Page.getFrameTree');
@@ -235,7 +296,8 @@ export function format(findings, { verbose = false, limit = 8, allWhere = [] } =
       for (const [, group] of byCode) {
         for (const f of group.slice(0, limit)) {
           const where = f.where.length === allWhere.length ? '' : ` [${f.where.join(', ')}]`;
-          out.push(`    ${f.severity} ${f.code}: ${f.selector ? f.selector + ' ' : ''}${f.message}${where}`);
+          const crop = f.crop ? ` (crop: ${f.crop.file}${f.crop.note ? `, ${f.crop.note}` : ''})` : '';
+          out.push(`    ${f.severity} ${f.code}: ${f.selector ? f.selector + ' ' : ''}${f.message}${where}${crop}`);
         }
         if (group.length > limit) out.push(`    … ${group.length - limit} more ${group[0].code} findings (--limit to show more)`);
       }

@@ -34,6 +34,17 @@ through `deprecated` in `vocab.json` first: the old name keeps working, `temper 
   a focusable element under `aria-hidden="true"` (`hidden-focus`). Severities in the
   [README](packages/inspect/README.md).
 
+### temper-inspect: a crop per finding, and what is below the fold
+
+- `--sheet` writes a crop per finding about an element: a small PNG of the element, outlined, with some of its
+  surroundings, taken at the first width and scheme where the finding occurs, with its dialog open. The report
+  names the file with the finding (`crop` in `--json`); at most `--limit` per check, info only with `--verbose`,
+  `--no-crops` turns them off. Looking at a 320×160 crop costs far less than a full screenshot.
+- `--sheet` shows what is below the fold: a page, an app's scrolling pane or a dialog that scrolls gets the screens
+  below the first (`-2.png`, `-3.png`, up to 5 screens), as a user sees them while scrolling: each starts above
+  what a sticky header covers, so nothing is lost under it. The contact sheet still shows the first screen and
+  says under it how tall the content is and which files show the rest.
+
 ## 0.5.0 (2026-11-29)
 
 ### Breaking: every attribute is `data-tm-*`

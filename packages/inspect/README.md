@@ -97,6 +97,24 @@ replaces a dozen separate screenshots when you also need to judge how it looks. 
 at full size (1 CSS pixel = 1 pixel) to `<dir>/<page>/<state>-<width>-<scheme>.png`, for example
 `contacts/01-dialog-dialog-detail-390-dark.png`; `--json` lists them under `shots`.
 
+A state that scrolls (a long page, an app whose main pane scrolls instead of the document, a dialog with more
+content than fits) also gets the screens below the first, as a user sees them while scrolling:
+`00-page-390-light-2.png`, `-3.png`, up to 5 screens in all. A sticky or fixed header shows on each, as on screen,
+and each screen starts above what it covers, so nothing under it is missed. The sheet shows the first screen and
+says under it how tall the state's content is and which files show the rest (`more` in `--json`).
+
+With `--sheet`, each finding about an element also gets a crop: a small PNG of the element, outlined in magenta (an
+overlay the browser draws, not part of the page), with at least 24px of its surroundings and at least 320×160 in
+all, so a 20px icon button is shown with its toolbar. A crop is taken at the first width and scheme where the
+finding occurs, with its dialog or popover open, and named after the check:
+`contacts/crops/contrast-1-1280-light.png`. The report names it with the finding (`crop` in `--json`). An element
+that is not in view is scrolled into view first, and the page scrolled back afterwards; one whose place on the
+screen is the problem (`covered`, `position`, `overflow`) is shown where it is. Of a tall element the crop
+shows the top 600px, and one wider than the viewport is cut at its edge; the finding then says
+`shows 1232×576 of 1232×1400px`. Every line of the report has its crop (`--limit` caps both), none for
+info unless `--verbose`, and none for findings about no element (an exception, a failed request, a missing
+`lang`). `--no-crops` turns them off.
+
 `--outline` prints what a screen reader gets instead of the findings: Chrome's accessibility tree as a short
 outline per state (the page, then each dialog and popover, opened as above), with role, accessible name and the
 states that matter. Use it to picture a page you have not seen, or to check what assistive technology hears:

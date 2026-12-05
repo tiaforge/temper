@@ -41,7 +41,12 @@ export function install(opts) {
   }
 
   // ── describing elements ──
-  function sel(el) {
+  // The elements each selector was made for (and each one without its quoted text, as overlay states are named), so
+  // the CLI can find a finding's element again to crop a screenshot of it: element(selector) below.
+  const made = new Map(), madeShort = new Map();
+  const remember = (map, s, el) => (map.get(s) ?? map.set(s, new Set()).get(s)).add(el);
+  const sel = el => { const s = describe(el); if (el) { remember(made, s, el); remember(madeShort, s.split(' "')[0], el); } return s; };
+  function describe(el) {
     if (!el || el === document.body) return 'body';
     if (el.id) return `${el.localName}#${el.id}`;
     let s = el.localName;
@@ -1457,5 +1462,11 @@ export function install(opts) {
     overlays() { return list.map(o => o.el); },
     sel,
     squeeze(el) { checkGeometry(() => {}, []); return squeezeOf(el); },
+    /** The element a finding's selector (or an overlay state's name without its kind) was made for: one still on the
+     * page, a rendered one if there is one. */
+    element(selector) {
+      const list = [...made.get(selector) ?? madeShort.get(selector) ?? []].filter(el => el.isConnected);
+      return list.find(el => el.checkVisibility()) ?? list[0] ?? null;
+    },
   };
 }
