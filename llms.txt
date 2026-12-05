@@ -72,7 +72,8 @@ export default { plugins: [temper()] };
     contrast, unlabeled controls, overlapping text, script errors, failed requests and CSS the browser
     dropped. To judge how it looks, add
     `--sheet <dir>`: one small image per page with every state at every width and scheme, plus each
-    state at full size in `<dir>/<page>/` for details.
+    state at full size in `<dir>/<page>/` for details. `--why "<selector>"` says which rule (file:line)
+    sets each style of an element.
 
 ## Attributes
 

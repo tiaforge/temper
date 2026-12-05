@@ -5,6 +5,17 @@ All notable changes to `@tiaforge-ui/temper` and `@tiaforge-ui/temper-inspect`. 
 through `deprecated` in `vocab.json` first: the old name keeps working, `temper check` warns (TM112) and
 `temper check --fix` rewrites it.
 
+## Unreleased
+
+- temper-inspect `--why "<selector>"`: why an element looks as it does, as text, in place of the report. For each
+  match, in the page or in the dialog or popover it is in: its box, what decides its size (a flex or grid parent,
+  a max-width it is held at, what squeezes wrapping text), and for color, background, font, line-height,
+  margin, padding, gap, border, radius, display, position, sizes, overflow and opacity the declaration that won
+  (selector, `file:line`, also for a dev server's transformed CSS) and the ones that lost, with why
+  (specificity, order, `!important`, a layer). Inherited values name the ancestor. Differences between widths
+  and schemes are folded as findings are; `--why-props` picks the properties, `--json` has the same data. Exit
+  code 2 when nothing matches. CLI only.
+
 ## 0.5.0 (2026-11-29)
 
 ### Breaking: every attribute is `data-tm-*`

@@ -40,6 +40,13 @@ Options:
   --cookie name=value   set a cookie for each page's origin before it loads, e.g. a session cookie
                         for pages behind a login (repeatable)
   --header "Name: value"  send this header with every request, e.g. Authorization (repeatable)
+  --why "<selector>"    instead of the report: why the elements this selector matches look as they do,
+                        in the page or in the dialog or popover they are in: their box, what decides
+                        their size, and for color, background, font, margin, padding, gap, border,
+                        radius, display, position, sizes, overflow and opacity the rule that won
+                        (selector, file:line) and the ones that lost, with why. Exit code 2 when
+                        nothing matches
+  --why-props a,b       with --why: explain these properties instead (e.g. font-size,color)
 
 Exit code 1 when there are errors.`);
   process.exit(args.length ? 0 : 2);
@@ -53,6 +60,7 @@ const limit = Number(opt('limit', '8'));
 const browser = opt('browser');
 const sheet = opt('sheet');
 const json = flag('json'), verbose = flag('verbose'), overlays = !flag('no-overlays');
+const asksWhy = args.includes('--why'), whySelector = opt('why'), whyProps = opt('why-props');
 
 try {
   const cookies = all('cookie').map(c => {
@@ -65,6 +73,14 @@ try {
     if (i < 1) throw new Error(`--header needs "Name: value", got "${h ?? ''}"`);
     return [h.slice(0, i).trim(), h.slice(i + 1).trim()];
   }));
+  if (asksWhy) {
+    if (!whySelector) throw new Error('--why needs a selector, e.g. --why "#list .card h2"');
+    const { why, formatWhy } = await import('../lib/why.js');
+    const props = whyProps?.split(',').map(p => p.trim()).filter(Boolean);
+    const results = await why(args, whySelector, { widths, schemes, settle, timeout, overlays, browser, cookies, headers, props });
+    console.log(json ? JSON.stringify(results, null, 2) : formatWhy(results, { allWhere: widths.flatMap(w => schemes.map(s => `${w} ${s}`)) }));
+    process.exit(results.some(r => r.error || !r.count) ? 2 : 0);
+  }
   const { findings, sheets, shots } = await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers });
   const allWhere = widths.flatMap(w => schemes.map(s => `${w} ${s}`));
   console.log(json ? JSON.stringify({ findings, sheets, shots }, null, 2) : format(findings, { verbose, limit, allWhere }));

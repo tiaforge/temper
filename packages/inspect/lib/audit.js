@@ -792,6 +792,7 @@ export function install(opts) {
     }));
   });
 
+  let squeezeOf = null; // el -> what squeezes it, as the squeezed check words it; set by checkGeometry (for --why)
   function checkGeometry(add, els) {
     const styles = new Map(), st = el => { let s = styles.get(el); if (!s) styles.set(el, s = cs(el)); return s; };
     // colors are parsed by drawing them, which is slow, and a page uses few of them
@@ -1108,6 +1109,7 @@ export function install(opts) {
         if (/grid/.test(ps.display)) return `${anywhere} It sits in a grid column ${px(box(item).width)}px wide (grid-template-columns: ${ps.gridTemplateColumns.slice(0, 60)}): give that column a minimum (minmax(10rem, 1fr)).`;
         return anywhere;
       }
+      squeezeOf = el => { const item = squeezer(el); return item ? why(el, item, false).trim() : ''; }; // for --why
       for (const el of els) {
         const s = st(el);
         if (s.display === 'inline' || s.display === 'contents' || SKIP.has(el.tagName) || REPLACED.test(el.tagName)) continue;
@@ -1282,5 +1284,11 @@ export function install(opts) {
       stack = []; current = null;
       await frames();
     },
+    // for --why (lib/why.js): the overlays list() found, how the report names an element, and what squeezes it, in the
+    // squeezed check's words ('' when no flex or grid parent, table column or position does). A fresh geometry pass
+    // with no elements to check: its measurements are cached per pass, and the layout changes between states.
+    overlays() { return list.map(o => o.el); },
+    sel,
+    squeeze(el) { checkGeometry(() => {}, []); return squeezeOf(el); },
   };
 }

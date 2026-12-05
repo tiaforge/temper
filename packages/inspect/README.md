@@ -96,3 +96,45 @@ throwaway profile that is removed afterwards; with a Flatpak browser the profile
 directories of `file://` pages are shared into the sandbox, since its `/tmp` is not the host's. Point it at your dev
 server, so the page has its real data. Clicking openers runs the page's own handlers, so use dev or
 mock data, not a production backend.
+
+## Why does this element look like this? (`--why`)
+
+```sh
+npx temper-inspect http://localhost:5173/contacts/ --why "#list .card h2"
+```
+
+`--why "<selector>"` replaces the report with an explanation of the elements the selector matches, the
+answer DevTools' Styles pane gives, as text:
+
+```
+  #list h2 "Ada Lovelace" (1 of 12, in page)
+    box: 300×23 at 25,25 [1280 light, 1280 dark]
+    box: 358×23 at 16,140 [390 light, 390 dark]
+    layout: grid item of ul#list (grid-template-columns: 300px 300px 300px)
+    margin: 0px 0px 8px ← `.card h2 { margin: 0 0 8px }` (src/app.css:9)
+    color: rgb(34, 34, 34) [1280 light, 390 light] / rgb(238, 238, 238) [1280 dark, 390 dark] ← `.card h2 { color: var(--fg) }` (src/app.css:7)
+        loses: `h2 { color: red }` (src/base.css:4): specificity 0,0,1 < 0,1,1
+    font-family: Georgia, serif; font-size: 16px ← inherited from body: `body { font: 16px Georgia, serif }` (src/app.css:2)
+    browser defaults: display: block; font-weight: 700
+```
+
+- An element is shown in the state it is seen in: the page, or the dialog or popover it is in, opened the
+  way the report opens it (by clicking its button). An element that is not rendered says why
+  (`display: none on …`).
+- `box`: its size and position in the viewport. `layout`: what decides its size, where that can be told: a
+  flex or grid parent, a max- or min- size it is held at, text that wraps (with what squeezes it, as the
+  `squeezed` check words it), content that sticks out of its parent or is taller than its box.
+- For display, position, offsets, sizes, flex, margin, padding, gap, border, radius, overflow, color,
+  background, font family, size and weight, line-height, opacity and visibility: the computed value, the
+  declaration that won (selector, at-rules, `file:line`) and up to two that lost to it, each with why:
+  specificity, source order, `!important`, a layer, the style attribute, an invalid value. Inherited values
+  name the ancestor. Properties no rule of the page sets are left out; the browser's own defaults get one
+  line. `--why-props font-size,color` explains just those properties (shorthands stand for their longhands),
+  also when nothing sets them.
+- Values that differ between widths and schemes are told once, with where each holds, as findings are.
+  Of several matches the first three are shown; a later one only says what differs from the first.
+- `file:line` works as for the `css` check, including the lookup in your source file when a dev server
+  serves the CSS transformed (`file` alone without a unique match). `--json` carries the same data.
+- The exit code is 2 when the selector matches nothing, in the page or any dialog or popover, or is invalid.
+
+This needs the browser's DevTools, so it exists only in this command, not in the Vite plugin.

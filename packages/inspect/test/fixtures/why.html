@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>why</title>
+<link rel="stylesheet" href="why.css">
+<style>
+  .row { display: flex; gap: 12px; }
+  .row .grow { flex: 1; }
+</style>
+</head>
+<body>
+  <main>
+    <article class="card"><h2>First title</h2><span class="tag">tag</span></article>
+    <article class="card"><h2>Second title</h2></article>
+    <div class="row"><button type="button" commandfor="detail" command="show-modal">Open</button><p class="grow lay" id="lay">Grows to fill the row</p></div>
+  </main>
+  <dialog id="detail"><p class="note">Inside the dialog</p></dialog>
+</body>
+</html>
