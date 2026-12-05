@@ -5,6 +5,15 @@ All notable changes to `@tiaforge-ui/temper` and `@tiaforge-ui/temper-inspect`. 
 through `deprecated` in `vocab.json` first: the old name keeps working, `temper check` warns (TM112) and
 `temper check --fix` rewrites it.
 
+## Unreleased
+
+- temper-inspect: `--fail <pattern>[=<status>|=offline]`, `--empty <pattern>`, `--delay <pattern>[=<ms>]` and
+  `--respond <pattern>=<body>|@<file>` each add one more state of every page, loaded again with that fault in place (in
+  the browser only), reported with what differs from the normal page. The injected failure is no finding; what the
+  page does in consequence is. A new check, `silent`: nothing tells the user that a request failed, that a list is
+  empty (or a failure shows as the empty list), or (info) that it is loading. A fault that matched no request is an
+  error naming the requests the page made.
+
 ## 0.5.0 (2026-11-29)
 
 ### Breaking: every attribute is `data-tm-*`

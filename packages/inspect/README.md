@@ -89,6 +89,63 @@ before it loads) or a token with `--header "Authorization: Bearer …"` (sent wi
 other origins). Both can be repeated. Get the cookie from your dev login, for example
 `curl -c - -d 'user=demo&password=demo' http://localhost:3000/login`; temper-inspect does not log in itself.
 
+## Error, empty and loading states
+
+```sh
+npx temper-inspect http://localhost:5173/contacts/ --fail /api/contacts --empty /api/contacts --delay /api/contacts
+```
+
+Each of these flags adds one more state of every page: the page is loaded again with that fault in place, checked
+at every width and scheme, and reported under a name that says what was done. The normal states are checked as
+before. Each flag is a state of its own (they are not combined); all can be repeated.
+
+| Flag | What happens to matching requests | State |
+|---|---|---|
+| `--fail <pattern>[=<status>]` | answered with that status (default 500; a JSON body `{"error": "Internal Server Error"}` for fetch and XHR) | `page, /api/contacts failing (500)` |
+| `--fail <pattern>=offline` | fail at network level, as when offline: `fetch` rejects instead of resolving with `ok: false` | `page, /api/contacts failing (offline)` |
+| `--empty <pattern>` | go through, and the lists in the JSON answer are emptied: an array becomes `[]`; in an object, every non-empty array, also in nested objects (`{ "items": [...], "total": 24 }` becomes `{ "items": [], "total": 24 }`: counts are left as they are) | `page, /api/contacts empty (items: [])` |
+| `--delay <pattern>[=<ms>]` | held back; the page is checked while they are pending, then they are let through. Without `=<ms>` they are held until the check is done (10 s at most, for a page that waits for them to load) | `page, while /api/contacts is loading` |
+| `--respond <pattern>=<body>` or `=@<file>` | answered with that body (status 200; JSON, or HTML for an `.html` file, otherwise text; the first `=` ends the pattern) | `page, /api/contacts answering data/one.json` |
+
+A pattern is matched against the request's path and query from the start, up to a `/` or `?`: `/api/contacts`
+matches `/api/contacts`, `/api/contacts?page=2` and `/api/contacts/42`, not `/api/contacts-old` or
+`/src/api/contacts.js`. `*` matches any characters (`/api/*/photo`). A pattern that starts with `http://` or
+`https://` is matched against the whole URL (an API on another origin; a path pattern matches on any origin). The page
+itself is never faulted, nor CORS preflights. An answer from another origin carries the CORS headers the page needs.
+
+A faulted state reports what differs from the normal page at the same width and scheme, so the page's own problems
+are not repeated: what the page does in consequence (an uncaught exception or unhandled rejection, a
+`console.error`, layout problems in what is left). The injected failure itself is expected and is no `request`
+finding. Dialogs and popovers are not opened in a faulted state (the normal run covers them). `--sheet` shows the
+faulted states like the others; `--json` lists what each fault did under `faults` (pattern, the URLs it matched, the
+status or what was emptied).
+
+A fault that did nothing is an error (`fault`), never a clean state: a pattern that matched no request (the message
+lists the requests the page made, so the pattern can be fixed), or `--empty` on an answer that is not JSON with a
+list in it (HTML, text, an object without arrays: it is passed through unchanged; give the body with `--respond`).
+A `--delay <pattern>=<ms>` that ended before the check is a warning: that state shows the page after the response.
+
+Does the page tell the user? Each faulted state is compared with the normal page at the same width and scheme:
+
+| Check | Code | Severity |
+|---|---|---|
+| `--fail`: nothing visible is there that the normal page does not have (no message, alert or status text, dialog, retry button, `alert()`). Said when the page still shows its loading state instead | `silent` | warning |
+| `--fail` together with `--empty` for the same pattern: the failure shows the same as the empty list ("No contacts yet"), so the user is told there is nothing | `silent` | warning |
+| `--empty`: no text that the normal page does not have (an empty-state message) | `silent` | warning |
+| `--delay`: nothing shows that it is loading: no new text, `aria-busy`, `progress` or `role="progressbar"`, element that keeps animating, or painted box that was not there (a skeleton row, a spinner drawn by CSS) | `silent` | info (`--verbose`) |
+
+`--verbose` also shows what was new (`told`). What it sees: text (also `::before`/`::after` content and the names of
+icon buttons and images), in any element, a toast, a live region or a dialog, compared with digits left out (so "0
+contacts" instead of "24 contacts" tells nothing). What it does not see: a message that has gone again by the time of
+the check (load and `--settle`), one given only by color or an icon without a name, or one inside a canvas; and it
+cannot judge what new text says: any new text counts as telling, apart from loading messages ("Loading…", or inside
+`aria-busy`, `progress`). The loading check is weaker (a skeleton row with the same class as a real row is not new),
+hence info.
+
+Faults are applied in the browser only (DevTools' `Fetch` domain): the dev server gets the same requests as always,
+apart from those answered with `--fail` or `--respond`, which never reach it. `--cookie` and `--header` still apply.
+In a faulted state the browser cache and service workers are bypassed, so every request is seen.
+
 It needs no npm dependencies. It drives an installed Chrome or Chromium over the DevTools protocol,
 using Node's built-in WebSocket (Node 22+). It finds the browser through `CHROME_PATH`, `--browser`,
 common binary names, or Flatpak (`com.google.Chrome`, `org.chromium.Chromium`). Each run uses a fresh,

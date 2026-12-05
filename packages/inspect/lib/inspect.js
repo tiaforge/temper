@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { launch, findBrowser } from './cdp.js';
 import { install } from './audit.js';
 import { watchRuntime, AUDIT_URL } from './runtime.js';
+import { faultRun } from './faults.js';
 
 /**
  * Loads each URL at each width and color scheme, opens every dialog and popover one at a time, and
@@ -18,11 +19,14 @@ import { watchRuntime, AUDIT_URL } from './runtime.js';
  * `timeout`: ms the browser gets to answer one command. A tab that stops answering (its renderer gone, e.g. while
  * a dev server restarts and the page reloads itself) is replaced by a new one and the step is run again, up to
  * `retries` times; `onRetry(message)` hears about it (default: printed to stderr).
- * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file}>}>}
+ * `faults` (from faults.js parseFault): each one more state of every page, loaded again with that fault in place;
+ * `faults` in the result says what each did.
+ * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file}>, faults: Array}>}
  */
 export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 'dark'], height = 900, settle = 800,
   overlays = true, browser, sheet, sheetRows = 3, cookies = [], headers = {}, timeout = 30000, retries = 2,
-  onRetry = message => console.error(message) } = {}) {
+  onRetry = message => console.error(message), faults = [] } = {}) {
+  const faulting = faultRun(faults);
   const share = [...new Set(urls.filter(u => u.startsWith('file:')).map(u => dirname(fileURLToPath(u))))];
   const b = await launch(browser ? browser.split(' ') : findBrowser(), { share, timeout });
   const merged = new Map(), sheets = [], shotFiles = [];
@@ -39,9 +43,11 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
   };
   // One width and scheme of one URL: the page, then each overlay. Findings and screenshots only count once the
   // whole step went through, so a step that is run again does not leave half a step behind.
-  async function step(page, url, width, scheme) {
+  async function step(page, url, width, scheme, fault = null) {
     const found = [], shots = [], rt = page.runtime;
+    const fx = faulting.start(page, url, width, scheme, fault); // a faulted state: the page alone, then compared (faults.js)
     rt.reset(url);
+    await fx.arm();
     await page.goto(url, { width, height, scheme, settle });
     await page.evaluate(NO_GUTTERS);
     await page.evaluate(`(${install.toString()})(${JSON.stringify({ overlays, overlayWait: 200 })})\n//# sourceURL=${AUDIT_URL}`);
@@ -65,8 +71,9 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
       shots.push({ state, column: `${width} ${scheme}`, width, scheme, data, w: Math.round(width * scale), h: Math.round(height * scale) });
     };
     found.push(...await page.evaluate(`window.__tsi.check('page')`));
+    await fx.look();
     await take('page');
-    const count = await page.evaluate('window.__tsi.list()');
+    const count = fx.armed ? 0 : await page.evaluate('window.__tsi.list()');
     for (let i = 0; i < count; i++) {
       rt.begin(); // what the opener's handlers throw or request belongs to the overlay, once its name is known
       const state = await page.evaluate(`window.__tsi.open(${i})`);
@@ -80,17 +87,17 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
     // A broken <img> is reported by the page with its element; its failed request would say the same again.
     const broken = new Set(found.filter(f => f.code === 'image' && f.resource).map(f => f.resource));
     found.push(...rt.findings().filter(f => !(f.code === 'request' && broken.has(f.resource))));
-    return { found, shots };
+    return fx.finish({ found, shots });
   }
   const replaceable = e => e?.code === 'PAGE_LOST' || e?.code === 'COMMAND_TIMEOUT';
   try {
     let page = await openPage();
     for (const url of urls) {
       const shots = []; // { state, column, data, width, height }
-      for (const width of widths) for (const scheme of schemes) {
+      for (const width of widths) for (const scheme of schemes) for (const fault of [null, ...faults]) {
         for (let attempt = 0; ; attempt++) {
           try {
-            const result = await step(page, url, width, scheme);
+            const result = await step(page, url, width, scheme, fault);
             for (const f of result.found.map(f => locateDecl(f, url))) {
               // a finding about no element (an exception, a console error, the document) is told apart by its message
               const key = [url, f.state, f.severity, f.code, f.selector, f.selector ? '' : f.message].join('\u0000');
@@ -117,7 +124,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
   } finally {
     await b.close();
   }
-  return { findings: [...merged.values()], sheets, shots: shotFiles };
+  return { findings: [...merged.values()], sheets, shots: shotFiles, faults: faulting.report() };
 }
 
 /**

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { dirname } from 'node:path';
 import { inspect, format } from '../lib/inspect.js';
+import { parseFault } from '../lib/faults.js';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args.splice(i, 2)[1] : fallback; };
@@ -41,6 +42,19 @@ Options:
                         for pages behind a login (repeatable)
   --header "Name: value"  send this header with every request, e.g. Authorization (repeatable)
 
+Faults: each flag adds one more state of every page, loaded again with that fault in place (in the browser
+only) and reported with what differs from the normal page, and whether anything tells the user (silent).
+A pattern matches the request's path from its start, up to a / or ?: /api/contacts matches
+/api/contacts?page=2 and /api/contacts/42, not /src/api/contacts.js; * matches anything; a pattern
+starting with http(s):// matches the whole URL. The page itself is never faulted. All repeatable.
+  --fail <pattern>[=500]      answer matching requests with this status (default 500)
+  --fail <pattern>=offline    fail them at network level, as when offline (fetch rejects)
+  --empty <pattern>           let them through and empty the lists in the JSON answer: [] for an array,
+                              every non-empty array in an object (counts are left as they are)
+  --delay <pattern>[=<ms>]    hold them back and check the page while they are pending (default: held
+                              until the check is done)
+  --respond <pattern>=<body>  answer them with this body, or =@file (200; JSON, HTML by file name, or text)
+
 Exit code 1 when there are errors.`);
   process.exit(args.length ? 0 : 2);
 }
@@ -65,9 +79,10 @@ try {
     if (i < 1) throw new Error(`--header needs "Name: value", got "${h ?? ''}"`);
     return [h.slice(0, i).trim(), h.slice(i + 1).trim()];
   }));
-  const { findings, sheets, shots } = await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers });
+  const faults = ['fail', 'empty', 'delay', 'respond'].flatMap(kind => all(kind).map(spec => parseFault(kind, spec)));
+  const { findings, sheets, shots, faults: did } = await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers, faults });
   const allWhere = widths.flatMap(w => schemes.map(s => `${w} ${s}`));
-  console.log(json ? JSON.stringify({ findings, sheets, shots }, null, 2) : format(findings, { verbose, limit, allWhere }));
+  console.log(json ? JSON.stringify({ findings, sheets, shots, ...(faults.length ? { faults: did } : {}) }, null, 2) : format(findings, { verbose, limit, allWhere }));
   if (sheets.length && !json) {
     const dirs = [...new Set(shots.map(s => dirname(s.file)))];
     console.log(`\nContact sheets (overview, scaled down):\n${sheets.map(f => '  ' + f).join('\n')}`);
