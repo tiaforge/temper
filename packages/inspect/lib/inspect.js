@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { launch, findBrowser } from './cdp.js';
 import { install } from './audit.js';
 import { watchRuntime, AUDIT_URL } from './runtime.js';
+import { tally } from './unused.js';
 
 /**
  * Loads each URL at each width and color scheme, opens every dialog and popover one at a time, and
@@ -18,14 +19,15 @@ import { watchRuntime, AUDIT_URL } from './runtime.js';
  * `timeout`: ms the browser gets to answer one command. A tab that stops answering (its renderer gone, e.g. while
  * a dev server restarts and the page reloads itself) is replaced by a new one and the step is run again, up to
  * `retries` times; `onRetry(message)` hears about it (default: printed to stderr).
- * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file}>}>}
+ * `unused`: also report the rules of the page's own CSS that matched no element in any state (unused.js), as `unused`.
+ * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file}>, unused?: object}>}
  */
 export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 'dark'], height = 900, settle = 800,
   overlays = true, browser, sheet, sheetRows = 3, cookies = [], headers = {}, timeout = 30000, retries = 2,
-  onRetry = message => console.error(message) } = {}) {
+  onRetry = message => console.error(message), unused = false } = {}) {
   const share = [...new Set(urls.filter(u => u.startsWith('file:')).map(u => dirname(fileURLToPath(u))))];
   const b = await launch(browser ? browser.split(' ') : findBrowser(), { share, timeout });
-  const merged = new Map(), sheets = [], shotFiles = [];
+  const merged = new Map(), sheets = [], shotFiles = [], usage = unused ? tally() : null;
   const origins = [...new Set(urls.filter(u => /^https?:/.test(u)).map(u => new URL(u).origin))];
   const openPage = async () => {
     const page = await b.newPage();
@@ -57,6 +59,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
       await page.evaluate(`window.__tsiSources = ${JSON.stringify(texts)}`);
     }
     await page.evaluate('window.__tsi.prepare()');
+    const track = usage && await usage.begin(page, url);
     const take = async state => {
       if (!sheet) return;
       // Full size; the contact sheet scales it down when it lays it out.
@@ -65,6 +68,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
       shots.push({ state, column: `${width} ${scheme}`, width, scheme, data, w: Math.round(width * scale), h: Math.round(height * scale) });
     };
     found.push(...await page.evaluate(`window.__tsi.check('page')`));
+    await track?.take('page');
     await take('page');
     const count = await page.evaluate('window.__tsi.list()');
     for (let i = 0; i < count; i++) {
@@ -73,6 +77,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
       rt.claim(state);
       if (!state) { rt.end(); continue; }
       found.push(...await page.evaluate(`window.__tsi.check(${JSON.stringify(state)})`));
+      await track?.take(state);
       await take(state);
       await page.evaluate(`window.__tsi.close(${i})`);
       rt.end();
@@ -80,7 +85,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
     // A broken <img> is reported by the page with its element; its failed request would say the same again.
     const broken = new Set(found.filter(f => f.code === 'image' && f.resource).map(f => f.resource));
     found.push(...rt.findings().filter(f => !(f.code === 'request' && broken.has(f.resource))));
-    return { found, shots };
+    return { found, shots, used: track && await track.result() };
   }
   const replaceable = e => e?.code === 'PAGE_LOST' || e?.code === 'COMMAND_TIMEOUT';
   try {
@@ -100,6 +105,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
               if (!merged.has(key)) merged.set(key, entry);
             }
             shots.push(...result.shots);
+            if (result.used) usage.add(url, result.used);
             break;
           } catch (e) {
             if (!replaceable(e) || attempt >= retries) throw new Error(`${url} at ${width} ${scheme}: ${e.message}`, { cause: e });
@@ -117,7 +123,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
   } finally {
     await b.close();
   }
-  return { findings: [...merged.values()], sheets, shots: shotFiles };
+  return { findings: [...merged.values()], sheets, shots: shotFiles, ...usage && { unused: usage.report({ widths, schemes }) } };
 }
 
 /**

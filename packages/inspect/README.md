@@ -80,6 +80,66 @@ replaces a dozen separate screenshots when you also need to judge how it looks. 
 at full size (1 CSS pixel = 1 pixel) to `<dir>/<page>/<state>-<width>-<scheme>.png`, for example
 `contacts/01-dialog-dialog-detail-390-dark.png`; `--json` lists them under `shots`.
 
+`--unused` also lists the style rules of the page's own CSS (the same stylesheets as the checks above) that matched
+no element: on none of the pages given, in none of the states checked (the page, each dialog and popover), at no
+width and in no scheme. Give it every page that uses the stylesheets, or a rule used on one page is reported for the
+others. The same stylesheet under another URL (a query string a dev server adds) is one file.
+
+```sh
+npx temper-inspect http://localhost:5173/contacts/ http://localhost:5173/mail/ --unused
+```
+
+```
+unused CSS: rules of the page's own stylesheets that matched no element on 3 pages, in 20 states, at 1280 and 390, light and dark
+("unused" means: in the states this run reached. …)
+  src/app.css → 5 of 42 rules unused
+    13–14    :where([data-tm-shell="fixed"]), :where([data-tm-shell="fixed"]) > :where(main) (2 rules)
+    41       :where([data-tm-rail]) :where(ul)
+  src/core.css → 92 of 293 rules unused
+    199–209  :where([data-tm-clamp]), :where([data-tm-clamp="2"]), :where([data-tm-clamp="3"]), … (5 rules)
+    227      :where([data-tm-cols="3"]) (shares lines with CSS that stays: edit them, do not delete them)
+maybe unused, not counted above: 21 rules that match nothing now only for a state or for a class, attribute or element a script may add
+    src/core.css:125  :where([hidden]:not([hidden="until-found"]))  ([hidden] is a state set on interaction)
+not judged (they depend on a condition this run did not reach): 15 rules
+    src/core.css:88  :root, [data-tm-theme]  (@media print: print styles)
+counted as used: 61 rules that match only with :empty, :hover, :checked, … ignored (--json lists them)
+custom properties defined but never read with var(), nor named in a script: 3
+    src/core.css:50  --tm-space-none
+```
+
+It is a list of candidates to check before deleting, not a verdict: "unused" means unused in the states this run
+reached. Content that appears only after other clicks, typing or data loading was not there to match, so the more
+pages and states a run covers, the more the report can be trusted. Where it cannot tell, it errs towards "used":
+
+- A selector is tried with the states a static page is not in left out (`:hover`, `:focus-visible`, `:checked`,
+  `:disabled`, `:invalid`, `:empty`, `[open]`, …), and a `:not()` holding such a state left out as a whole; if it then
+  matches, the rule counts as used. A pseudo-element counts as its element. `::part()` counts as the host.
+- Not judged, with the reason: a rule inside `@media` or `@supports` (also `<link media>` and `@import … media`) whose
+  condition held at none of the widths and schemes checked: wider screens, `print`, `forced-colors`,
+  `prefers-contrast`, `pointer: coarse`, `prefers-reduced-motion: no-preference` (the run emulates `reduce`); a
+  selector Chrome cannot evaluate (another browser's); `:scope` inside `@scope`. A rule inside `@container`, `@scope`
+  or `@starting-style` is judged by its selector alone.
+- Maybe unused, listed apart and not counted: a rule that matches nothing only for an ARIA state (`aria-expanded`,
+  `aria-selected`, `aria-busy`, …), `hidden`, `inert` or `disabled`, or only for a class, id, attribute or element
+  name that the page's scripts mention: the source of every script the page loaded (read over the DevTools
+  protocol, so all of a bundler's modules), `<template>` content, and framework bindings in the page such as
+  Alpine's `:class`. A class built in a script (`` `is-${state}` ``) counts by its prefix.
+- Lines: a range holds rules side by side in one block with nothing but comments between them, or a whole `@media`
+  (or the like) when every rule in it is unused, so its lines can be deleted as they are. A rule on a line it shares
+  with something that stays, or one with used rules nested in it, stands alone and is marked: edit those lines, do
+  not delete them. CSS a dev server serves transformed (Sass, Vite) is looked up in the source file under the
+  directory the command runs in, by the rule's selector or else its first declaration, one rule at a time; a rule
+  that is not found once is listed without a line.
+- `@keyframes` no `animation` uses, `@font-face` families no `font-family` uses, and custom properties no `var()`
+  reads, in any stylesheet (others' too), `style` attribute or script. Not checked when a stylesheet from another
+  origin could not be read, as it may use them.
+
+Not covered: stylesheets inside shadow roots (they are not the page's), `@page`, `@property`, `@counter-style`.
+Scripts that load only after a click (a lazy chunk) are not searched. The report comes after the findings and does
+not change the exit code. `--json` carries it as `unused`: `files` (each with `ranges`, each listing its rules with
+line and selector), `maybe` (with `why`), `notJudged` (with `reason`), `stateOnly`, `keyframes`, `fontFaces` and
+`customProperties`.
+
 Scrollbars are hidden and take no space, as on phones and macOS, and so does a reserved scrollbar gutter
 (`scrollbar-gutter: stable`, which temper's scroll lock sets on the page while a modal dialog is open): the page
 and its dialogs are checked and shot at the full width.

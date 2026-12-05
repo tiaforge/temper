@@ -5,7 +5,22 @@ All notable changes to `@tiaforge-ui/temper` and `@tiaforge-ui/temper-inspect`. 
 through `deprecated` in `vocab.json` first: the old name keeps working, `temper check` warns (TM112) and
 `temper check --fix` rewrites it.
 
-## 0.5.0 (2026-11-29)
+## Unreleased
+
+### temper-inspect: `--unused`, the CSS rules that match nothing
+
+- `temper-inspect <urls…> --unused` lists the style rules of the page's own stylesheets that matched no element on
+  any of the pages, in any state (the page, each dialog and popover), width or scheme: by file, with line ranges
+  that can be deleted as they are (dead rules side by side, a whole `@media` when all of it is dead; a rule sharing
+  a line with a used one is marked for editing instead), and the source line of a rule a dev server serves
+  transformed. For a migration such as caley's from Pico, where 4,750 lines of old SCSS went down to 210, by reading.
+- It errs towards "used": states (`:hover`, `:checked`, `[open]`, a `:not()` holding one) are left out of the
+  selector; rules under a `@media` or `@supports` that held at no width or scheme checked (`print`, a wider screen)
+  are "not judged", with the reason; a rule that fails only for an ARIA state, or for a class, attribute or element
+  that the page's scripts mention (all scripts, read over the DevTools protocol), is "maybe unused" and listed apart.
+  Also `@keyframes`, `@font-face` families and custom properties nothing uses. A report, not findings: the exit
+  code does not change; `--json` carries it as `unused`.
+
 
 ### Breaking: every attribute is `data-tm-*`
 

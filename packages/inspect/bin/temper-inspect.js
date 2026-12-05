@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { dirname } from 'node:path';
 import { inspect, format } from '../lib/inspect.js';
+import { formatUnused } from '../lib/unused.js';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args.splice(i, 2)[1] : fallback; };
@@ -35,7 +36,12 @@ Options:
   --sheet <dir>         also write contact sheets: one PNG per page showing every state (page, each
                         dialog and popover) at every width and scheme, 3 states per image, scaled
                         down; plus each state at full size in <dir>/<page>/ for a closer look
-  --json                print findings as JSON
+  --unused              also list the rules of the page's own CSS that matched no element on any of the
+                        pages, in any state, width or scheme checked, by file with line ranges; and
+                        @keyframes, @font-face and custom properties nothing uses. Only in the states the
+                        run reached: candidates to check before deleting, not a verdict. Does not change
+                        the exit code
+  --json                print findings as JSON (and the --unused report as "unused")
   --browser <cmd>       browser command (default: CHROME_PATH or the first Chrome/Chromium found)
   --cookie name=value   set a cookie for each page's origin before it loads, e.g. a session cookie
                         for pages behind a login (repeatable)
@@ -52,7 +58,7 @@ const timeout = Number(opt('timeout', '30000'));
 const limit = Number(opt('limit', '8'));
 const browser = opt('browser');
 const sheet = opt('sheet');
-const json = flag('json'), verbose = flag('verbose'), overlays = !flag('no-overlays');
+const json = flag('json'), verbose = flag('verbose'), overlays = !flag('no-overlays'), unused = flag('unused');
 
 try {
   const cookies = all('cookie').map(c => {
@@ -65,9 +71,10 @@ try {
     if (i < 1) throw new Error(`--header needs "Name: value", got "${h ?? ''}"`);
     return [h.slice(0, i).trim(), h.slice(i + 1).trim()];
   }));
-  const { findings, sheets, shots } = await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers });
+  const { findings, sheets, shots, unused: report } = await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers, unused });
   const allWhere = widths.flatMap(w => schemes.map(s => `${w} ${s}`));
-  console.log(json ? JSON.stringify({ findings, sheets, shots }, null, 2) : format(findings, { verbose, limit, allWhere }));
+  console.log(json ? JSON.stringify({ findings, sheets, shots, ...report && { unused: report } }, null, 2) : format(findings, { verbose, limit, allWhere }));
+  if (report && !json) console.log('\n' + formatUnused(report, { limit }));
   if (sheets.length && !json) {
     const dirs = [...new Set(shots.map(s => dirname(s.file)))];
     console.log(`\nContact sheets (overview, scaled down):\n${sheets.map(f => '  ' + f).join('\n')}`);
