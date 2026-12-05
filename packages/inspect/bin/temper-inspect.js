@@ -2,11 +2,14 @@
 import { dirname } from 'node:path';
 import { inspect, format } from '../lib/inspect.js';
 import { formatOutline } from '../lib/outline.js';
+import { parseFault } from '../lib/faults.js';
+import { inspectTab, refuseWithConnect } from '../lib/connect.js';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args.splice(i, 2)[1] : fallback; };
 const flag = name => { const i = args.indexOf(`--${name}`); return i >= 0 ? (args.splice(i, 1), true) : false; };
 const all = name => { const out = []; for (let i; (i = args.indexOf(`--${name}`)) >= 0;) out.push(args.splice(i, 2)[1]); return out; };
+const given = new Set(args.filter(a => a.startsWith('--')).map(a => a.slice(2))); // before the options are taken out
 
 if (!args.length || flag('help')) {
   console.log(`Usage: temper-inspect <url...> [options]
@@ -62,6 +65,32 @@ Options:
                         Exit code 0
   --outline-lines 150   max lines per state in the outline
 
+Faults: each flag adds one more state of every page, loaded again with that fault in place (in the browser
+only) and reported with what differs from the normal page, and whether anything tells the user (silent).
+A pattern matches the request's path from its start, up to a / or ?: /api/contacts matches
+/api/contacts?page=2 and /api/contacts/42, not /src/api/contacts.js; * matches anything; a pattern
+starting with http(s):// matches the whole URL. The page itself is never faulted. All repeatable.
+  --fail <pattern>[=500]      answer matching requests with this status (default 500)
+  --fail <pattern>=offline    fail them at network level, as when offline (fetch rejects)
+  --empty <pattern>           let them through and empty the lists in the JSON answer: [] for an array,
+                              every non-empty array in an object (counts are left as they are)
+  --delay <pattern>[=<ms>]    hold them back and check the page while they are pending (default: held
+                              until the check is done)
+  --respond <pattern>=<body>  answer them with this body, or =@file (200; JSON, HTML by file name, or text)
+
+A tab of a running browser, as it is (after Playwright, an agent's browser tool or a person brought it
+into a state): temper-inspect --connect 9222 [<url>] [--state "form with errors"]
+  --connect <where>     a port, host:port, an http:// DevTools address or a ws:// browser endpoint of a
+                        browser started with --remote-debugging-port. Checks the tab showing <url> (or
+                        whose URL starts with it), or the only tab; lists the tabs when that is not one.
+                        Nothing is loaded, opened or closed: the page, or the open modal dialog, and every
+                        open dialog and popover are checked, and the tab is left as found. Only errors
+                        during the check are seen. At the tab's own size and scheme, unless --widths or
+                        --schemes are given: emulated without reloading, then put back, only in a tab no
+                        driver is attached to (set them in the driver instead). Not with --cookie,
+                        --header, --browser, --settle, --no-overlays or the fault flags.
+  --state <name>        the state's name in the report and in --json (default: page)
+
 Exit code 1 when there are errors.`);
   process.exit(args.length ? 0 : 2);
 }
@@ -77,8 +106,12 @@ const browser = opt('browser');
 const sheet = opt('sheet');
 const json = flag('json'), verbose = flag('verbose'), overlays = !flag('no-overlays'), crops = !flag('no-crops');
 const asksWhy = args.includes('--why'), whySelector = opt('why'), whyProps = opt('why-props');
+const connect = opt('connect'), state = opt('state');
 
 try {
+  if (given.has('connect')) refuseWithConnect([...given], args);
+  else if (given.has('state')) throw new Error('--state names the state of an attached tab: it goes with --connect');
+  if (given.has('connect') && (!connect || connect.startsWith('--'))) throw new Error('--connect needs a port, host:port, http:// or ws:// address, e.g. --connect 9222');
   const cookies = all('cookie').map(c => {
     const i = c?.indexOf('=') ?? -1;
     if (i < 1) throw new Error(`--cookie needs name=value, got "${c ?? ''}"`);
@@ -89,6 +122,8 @@ try {
     if (i < 1) throw new Error(`--header needs "Name: value", got "${h ?? ''}"`);
     return [h.slice(0, i).trim(), h.slice(i + 1).trim()];
   }));
+  const faults = ['fail', 'empty', 'delay', 'respond'].flatMap(kind => all(kind).map(spec => parseFault(kind, spec)));
+  if (faults.length && (asksWhy || outline)) throw new Error(`${asksWhy ? '--why' : '--outline'} does not go with the fault flags: it prints in place of the report that would show them.`);
   if (asksWhy) {
     if (!whySelector) throw new Error('--why needs a selector, e.g. --why "#list .card h2"');
     const { why, formatWhy } = await import('../lib/why.js');
@@ -97,8 +132,10 @@ try {
     console.log(json ? JSON.stringify(results, null, 2) : formatWhy(results, { allWhere: widths.flatMap(w => schemes.map(s => `${w} ${s}`)) }));
     process.exit(results.some(r => r.error || !r.count) ? 2 : 0);
   }
-  const { findings, sheets, shots, outlines } = await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers, outline, crops, limit, verbose });
-  const allWhere = widths.flatMap(w => schemes.map(s => `${w} ${s}`));
+  const { findings, sheets, shots, outlines, faults: did, where } = given.has('connect')
+    ? await inspectTab(connect, { url: args[0], state, sheet, timeout, widths: given.has('widths') ? widths : null, schemes: given.has('schemes') ? schemes : null })
+    : await inspect(args, { widths, schemes, settle, timeout, overlays, browser, sheet, cookies, headers, outline, crops, limit, verbose, faults });
+  const allWhere = where ?? widths.flatMap(w => schemes.map(s => `${w} ${s}`));
   if (outline) {
     // instead of the findings: the outline is for reading a page, the findings for fixing one; mixed, each hides the other
     const n = s => findings.filter(f => f.severity === s).length;
@@ -106,7 +143,7 @@ try {
       : `${formatOutline(outlines, { lines: outlineLines })}\n\nThe report has ${n('error')} error(s) and ${n('warning')} warning(s): run without --outline to see them.`);
     process.exit(0);
   }
-  console.log(json ? JSON.stringify({ findings, sheets, shots }, null, 2) : format(findings, { verbose, limit, allWhere }));
+  console.log(json ? JSON.stringify({ findings, sheets, shots, ...(faults.length ? { faults: did } : {}) }, null, 2) : format(findings, { verbose, limit, allWhere }));
   if (sheets.length && !json) {
     const dirs = [...new Set(shots.map(s => dirname(s.file)))];
     console.log(`\nContact sheets (overview, scaled down):\n${sheets.map(f => '  ' + f).join('\n')}`);

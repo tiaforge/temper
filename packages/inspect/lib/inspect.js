@@ -6,6 +6,8 @@ import { install } from './audit.js';
 import { watchRuntime, AUDIT_URL } from './runtime.js';
 import { axOutline } from './outline.js';
 import { HELPERS, cropOf, withOverlay, screensOf } from './crop.js';
+import { faultRun } from './faults.js';
+export { inspectTab } from './connect.js'; // --connect: one tab of a running browser, as it is
 
 /**
  * Loads each URL at each width and color scheme, opens every dialog and popover one at a time, and
@@ -25,11 +27,14 @@ import { HELPERS, cropOf, withOverlay, screensOf } from './crop.js';
  * a dev server restarts and the page reloads itself) is replaced by a new one and the step is run again, up to
  * `retries` times; `onRetry(message)` hears about it (default: printed to stderr).
  * `outline`: also read each state's accessibility tree (outline.js), once per width: it does not depend on the scheme.
- * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file, more?}>, outlines: Array<{url, state, width, tree}>}>}
+ * `faults` (from faults.js parseFault): each one more state of every page, loaded again with that fault in place;
+ * `faults` in the result says what each did.
+ * @returns {Promise<{findings: Array, sheets: string[], shots: Array<{url, state, width, scheme, file, more?}>, outlines: Array<{url, state, width, tree}>, faults: Array}>}
  */
 export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 'dark'], height = 900, settle = 800,
   overlays = true, browser, sheet, sheetRows = 3, cookies = [], headers = {}, timeout = 30000, retries = 2, outline = false,
-  onRetry = message => console.error(message), crops = true, limit = 8, verbose = false, screens = 5 } = {}) {
+  onRetry = message => console.error(message), crops = true, limit = 8, verbose = false, screens = 5, faults = [] } = {}) {
+  const faulting = faultRun(faults);
   const share = [...new Set(urls.filter(u => u.startsWith('file:')).map(u => dirname(fileURLToPath(u))))];
   const b = await launch(browser ? browser.split(' ') : findBrowser(), { share, timeout });
   const merged = new Map(), sheets = [], shotFiles = [], outlines = [];
@@ -46,10 +51,12 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
   };
   // One width and scheme of one URL: the page, then each overlay. Findings and screenshots only count once the
   // whole step went through, so a step that is run again does not leave half a step behind.
-  async function step(page, url, width, scheme) {
+  async function step(page, url, width, scheme, fault = null) {
     const found = [], shots = [], trees = [], cropped = new Map(), rt = page.runtime;
-    const tree = outline && scheme === schemes[0] ? async (state, overlay) => trees.push({ state, tree: await axOutline(page, overlay) }) : async () => {};
+    const fx = faulting.start(page, url, width, scheme, fault); // a faulted state: the page alone, then compared (faults.js)
+    const tree = outline && !fault && scheme === schemes[0] ? async (state, overlay) => trees.push({ state, tree: await axOutline(page, overlay) }) : async () => {};
     rt.reset(url);
+    await fx.arm();
     await page.goto(url, { width, height, scheme, settle });
     await page.evaluate(NO_GUTTERS);
     await page.evaluate(`(${install.toString()})(${JSON.stringify({ overlays, overlayWait: 200 })})\n//# sourceURL=${AUDIT_URL}`);
@@ -80,8 +87,8 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
       const want = f => {
         if (!f.selector || (f.severity === 'info' && !verbose)) return false;
         const key = keyOf(url, f);
-        if (merged.get(key)?.crop || cropped.has(key)) return false;
-        return [...merged.values()].filter(e => e.crop && group(f)(e)).length + [...cropped.values()].filter(group(f)).length < limit;
+        if (cropped.has(key) || (fx.armed ? merged.has(key) : merged.get(key)?.crop)) return false; // faulted: what the page has too is not reported
+        return (fx.armed ? 0 : [...merged.values()].filter(e => e.crop && group(f)(e)).length) + [...cropped.values()].filter(group(f)).length < limit;
       };
       if (!sheet || !crops || !list.some(want)) return;
       await withOverlay(page, async () => {
@@ -98,10 +105,11 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
     };
     const pageFound = await page.evaluate(`window.__tsi.check('page')`);
     found.push(...pageFound);
+    await fx.look();
     await tree('page', false);
     await take('page');
     await cropAll(pageFound);
-    const count = await page.evaluate('window.__tsi.list()');
+    const count = fx.armed ? 0 : await page.evaluate('window.__tsi.list()');
     for (let i = 0; i < count; i++) {
       rt.begin(); // what the opener's handlers throw or request belongs to the overlay, once its name is known
       const state = await page.evaluate(`window.__tsi.open(${i})`);
@@ -121,7 +129,11 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
     found.push(...rt.findings().filter(f => !(f.code === 'request' && broken.has(f.resource))));
     // Last, as scrolling the page may load more (lazy images, an endless list): nothing is checked after it.
     await below('page', null);
-    return { found, shots, trees, cropped };
+    const done = await fx.finish({ found, shots });
+    if (!fx.armed) return { ...done, trees, cropped };
+    // a faulted state's findings were made as the page's and then renamed: their crops go with them
+    const named = new Map(done.found.map(f => [keyOf(url, { ...f, state: 'page' }), keyOf(url, f)]));
+    return { ...done, trees, cropped: new Map([...cropped].flatMap(([key, c]) => named.has(key) ? [[named.get(key), c]] : [])) };
   }
   const replaceable = e => e?.code === 'PAGE_LOST' || e?.code === 'COMMAND_TIMEOUT';
   try {
@@ -129,10 +141,10 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
     for (const url of urls) {
       const shots = []; // { state, column, data, width, height }
       const cropNo = new Map(); // code -> crops written for this URL
-      for (const width of widths) for (const scheme of schemes) {
+      for (const width of widths) for (const scheme of schemes) for (const fault of [null, ...faults]) {
         for (let attempt = 0; ; attempt++) {
           try {
-            const result = await step(page, url, width, scheme);
+            const result = await step(page, url, width, scheme, fault);
             for (const f of result.found.map(f => locateDecl(f, url))) {
               // a finding about no element (an exception, a console error, the document) is told apart by its message
               const key = keyOf(url, f);
@@ -169,7 +181,7 @@ export async function inspect(urls, { widths = [1280, 390], schemes = ['light', 
   } finally {
     await b.close();
   }
-  return { findings: [...merged.values()], sheets, shots: shotFiles, outlines };
+  return { findings: [...merged.values()], sheets, shots: shotFiles, outlines, faults: faulting.report() };
 }
 
 /**
@@ -218,7 +230,7 @@ const slugOf = url => new URL(url).pathname.replace(/[^a-z0-9]+/gi, '-').replace
  * Writes each screenshot at full size into `<dir>/<page slug>/`, named after its state, width and scheme; the screens
  * below the first of a state that scrolls get `-2`, `-3`, … (the shot's `more`).
  */
-function writeShots(url, shots, dir) {
+export function writeShots(url, shots, dir) {
   const sub = join(dir, slugOf(url));
   mkdirSync(sub, { recursive: true });
   const states = [...new Set(shots.map(s => s.state))];
@@ -237,7 +249,7 @@ function writeShots(url, shots, dir) {
 }
 
 /** Lays the screenshots out in a grid (rows: states, columns: width × scheme) and screenshots that page. */
-async function writeSheets(page, url, shots, dir, rowsPerSheet) {
+export async function writeSheets(page, url, shots, dir, rowsPerSheet) {
   mkdirSync(dir, { recursive: true });
   const columns = [...new Set(shots.map(s => s.column))];
   const states = [...new Set(shots.map(s => s.state))];

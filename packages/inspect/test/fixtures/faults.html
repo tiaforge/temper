@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contacts</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 1rem; color: #111; background: #fff; }
+  ul { list-style: none; padding: 0; }
+  li { padding: .5rem; border-bottom: 1px solid #ccc; }
+  .spinner { width: 24px; height: 24px; border: 3px solid #999; border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { rotate: 360deg; } }
+  .skeleton { height: 1.5rem; margin: .5rem 0; background: #e4e4e7; border-radius: 4px; }
+  .toast { position: fixed; bottom: 1rem; right: 1rem; padding: .5rem 1rem; background: #222; color: #fff; }
+  .error { color: #a00; }
+  #list.css-empty:empty::after { content: "Nothing here yet"; color: #555; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Contacts</h1>
+  <p id="count"></p>
+  <ul id="list"></ul>
+</main>
+<dialog id="problem"><p>Contacts could not be loaded.</p><form method="dialog"><button>OK</button></form></dialog>
+<script>
+  // How the page tells about a failure (tell), an empty list (empty) and loading (loading), chosen by the query:
+  // tell: inline | toast | dialog | alert | none | stuck (keeps showing its loading state) | throw (no error handling)
+  //   | empty (shows the empty list's message)
+  // loading: none | text | busy (aria-busy and a spinner drawn by CSS, no text) | skeleton | spinner (no aria-busy)
+  // empty: message | css (generated content on the empty list) | none
+  const q = new URLSearchParams(location.search);
+  const tell = q.get('tell') ?? 'inline', loading = q.get('loading') ?? 'none', empty = q.get('empty') ?? 'message';
+  const api = q.get('api') ?? '/api/contacts';
+  const main = document.querySelector('main'), list = document.getElementById('list'), count = document.getElementById('count');
+  const add = (tag, props) => main.appendChild(Object.assign(document.createElement(tag), props));
+  if (empty === 'css') list.classList.add('css-empty');
+  let indicator = null;
+  if (loading === 'text') indicator = add('p', { textContent: 'Loading contacts…' });
+  if (loading === 'busy') { main.setAttribute('aria-busy', 'true'); indicator = add('div', { className: 'spinner' }); }
+  if (loading === 'spinner') indicator = add('div', { className: 'spinner' });
+  if (loading === 'skeleton') { indicator = add('div', {}); for (let i = 0; i < 3; i++) indicator.appendChild(Object.assign(document.createElement('div'), { className: 'skeleton' })); }
+  const done = () => { indicator?.remove(); main.removeAttribute('aria-busy'); };
+  const show = items => {
+    count.textContent = `${items.length} contacts`;
+    for (const c of items) list.appendChild(Object.assign(document.createElement('li'), { textContent: c.name }));
+    if (!items.length && empty === 'message') add('p', { textContent: 'No contacts yet. Add the first one.' });
+  };
+  if (tell === 'throw') fetch(api).then(r => r.json()).then(data => { done(); show(Array.isArray(data) ? data : data.items); });
+  else fetch(api).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(data => { done(); show(Array.isArray(data) ? data : data.items); }, () => {
+    if (tell === 'stuck') return;
+    done();
+    if (tell === 'inline') add('p', { className: 'error', role: 'alert', textContent: 'Contacts could not be loaded. Try again later.' });
+    if (tell === 'toast') document.body.appendChild(Object.assign(document.createElement('div'), { className: 'toast', role: 'status', textContent: 'Something went wrong' }));
+    if (tell === 'dialog') document.getElementById('problem').showModal();
+    if (tell === 'alert') alert('Could not load');
+    if (tell === 'empty') show([]);
+  });
+</script>
+</body>
+</html>

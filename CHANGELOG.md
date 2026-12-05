@@ -45,6 +45,20 @@ through `deprecated` in `vocab.json` first: the old name keeps working, `temper 
   what a sticky header covers, so nothing is lost under it. The contact sheet still shows the first screen and
   says under it how tall the content is and which files show the rest.
 
+### temper-inspect: states it cannot reach by itself
+
+- `--fail <pattern>[=<status>|=offline]`, `--empty <pattern>`, `--delay <pattern>[=<ms>]` and
+  `--respond <pattern>=<body>|@<file>` each add one more state of every page, loaded again with that fault in place (in
+  the browser only), reported with what differs from the normal page. The injected failure is no finding; what the
+  page does in consequence is. A new check, `silent`: nothing tells the user that a request failed, that a list is
+  empty (or a failure shows as the empty list), or (info) that it is loading. A fault that matched no request is an
+  error naming the requests the page made.
+- `--connect <port|host:port|http://…|ws://…>` checks a tab of a running browser as it is, in the
+  state a driver (a Playwright test, an agent's browser tool, a person) brought it into: the page and every open
+  dialog and popover, without loading, opening or closing anything, and leaves the tab as found. `--state <name>`
+  names the state. At the tab's own size and scheme; `--widths` and `--schemes` are emulated only in a tab no driver
+  is attached to. Options that would mislead are refused. From Node: `inspectTab()`.
+
 ## 0.5.0 (2026-11-29)
 
 ### Breaking: every attribute is `data-tm-*`

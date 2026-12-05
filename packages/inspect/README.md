@@ -165,6 +165,131 @@ before it loads) or a token with `--header "Authorization: Bearer …"` (sent wi
 other origins). Both can be repeated. Get the cookie from your dev login, for example
 `curl -c - -d 'user=demo&password=demo' http://localhost:3000/login`; temper-inspect does not log in itself.
 
+## Error, empty and loading states
+
+```sh
+npx temper-inspect http://localhost:5173/contacts/ --fail /api/contacts --empty /api/contacts --delay /api/contacts
+```
+
+Each of these flags adds one more state of every page: the page is loaded again with that fault in place, checked
+at every width and scheme, and reported under a name that says what was done. The normal states are checked as
+before. Each flag is a state of its own (they are not combined); all can be repeated.
+
+| Flag | What happens to matching requests | State |
+|---|---|---|
+| `--fail <pattern>[=<status>]` | answered with that status (default 500; a JSON body `{"error": "Internal Server Error"}` for fetch and XHR) | `page, /api/contacts failing (500)` |
+| `--fail <pattern>=offline` | fail at network level, as when offline: `fetch` rejects instead of resolving with `ok: false` | `page, /api/contacts failing (offline)` |
+| `--empty <pattern>` | go through, and the lists in the JSON answer are emptied: an array becomes `[]`; in an object, every non-empty array, also in nested objects (`{ "items": [...], "total": 24 }` becomes `{ "items": [], "total": 24 }`: counts are left as they are) | `page, /api/contacts empty (items: [])` |
+| `--delay <pattern>[=<ms>]` | held back; the page is checked while they are pending, then they are let through. Without `=<ms>` they are held until the check is done (10 s at most, for a page that waits for them to load) | `page, while /api/contacts is loading` |
+| `--respond <pattern>=<body>` or `=@<file>` | answered with that body (status 200; JSON, or HTML for an `.html` file, otherwise text; the first `=` ends the pattern) | `page, /api/contacts answering data/one.json` |
+
+A pattern is matched against the request's path and query from the start, up to a `/` or `?`: `/api/contacts`
+matches `/api/contacts`, `/api/contacts?page=2` and `/api/contacts/42`, not `/api/contacts-old` or
+`/src/api/contacts.js`. `*` matches any characters (`/api/*/photo`). A pattern that starts with `http://` or
+`https://` is matched against the whole URL (an API on another origin; a path pattern matches on any origin). The page
+itself is never faulted, nor CORS preflights. An answer from another origin carries the CORS headers the page needs.
+
+A faulted state reports what differs from the normal page at the same width and scheme, so the page's own problems
+are not repeated: what the page does in consequence (an uncaught exception or unhandled rejection, a
+`console.error`, layout problems in what is left). The injected failure itself is expected and is no `request`
+finding. Dialogs and popovers are not opened in a faulted state (the normal run covers them). `--sheet` shows the
+faulted states like the others; `--json` lists what each fault did under `faults` (pattern, the URLs it matched, the
+status or what was emptied).
+
+A fault that did nothing is an error (`fault`), never a clean state: a pattern that matched no request (the message
+lists the requests the page made, so the pattern can be fixed), or `--empty` on an answer that is not JSON with a
+list in it (HTML, text, an object without arrays: it is passed through unchanged; give the body with `--respond`).
+A `--delay <pattern>=<ms>` that ended before the check is a warning: that state shows the page after the response.
+
+Does the page tell the user? Each faulted state is compared with the normal page at the same width and scheme:
+
+| Check | Code | Severity |
+|---|---|---|
+| `--fail`: nothing visible is there that the normal page does not have (no message, alert or status text, dialog, retry button, `alert()`). Said when the page still shows its loading state instead | `silent` | warning |
+| `--fail` together with `--empty` for the same pattern: the failure shows the same as the empty list ("No contacts yet"), so the user is told there is nothing | `silent` | warning |
+| `--empty`: no text that the normal page does not have (an empty-state message) | `silent` | warning |
+| `--delay`: nothing shows that it is loading: no new text, `aria-busy`, `progress` or `role="progressbar"`, element that keeps animating, or painted box that was not there (a skeleton row, a spinner drawn by CSS) | `silent` | info (`--verbose`) |
+
+`--verbose` also shows what was new (`told`). What it sees: text (also `::before`/`::after` content and the names of
+icon buttons and images), in any element, a toast, a live region or a dialog, compared with digits left out (so "0
+contacts" instead of "24 contacts" tells nothing). What it does not see: a message that has gone again by the time of
+the check (load and `--settle`), one given only by color or an icon without a name, or one inside a canvas; and it
+cannot judge what new text says: any new text counts as telling, apart from loading messages ("Loading…", or inside
+`aria-busy`, `progress`). The loading check is weaker (a skeleton row with the same class as a real row is not new),
+hence info.
+
+Faults are applied in the browser only (DevTools' `Fetch` domain): the dev server gets the same requests as always,
+apart from those answered with `--fail` or `--respond`, which never reach it. `--cookie` and `--header` still apply.
+In a faulted state the browser cache and service workers are bypassed, so every request is seen.
+
+## A tab as it is: `--connect`
+
+The inspector reaches the states it can by itself: the page as loaded, each dialog and popover with an opener,
+and the faults above. For everything else (a form after a failed submit, step 3 of a wizard, a filtered list), let
+whatever drives the browser (a Playwright test, an agent's browser tool, a person) bring the tab into the state,
+and check the tab as it is now:
+
+```sh
+npx temper-inspect --connect 9222                       # the tab of a browser started with --remote-debugging-port=9222
+npx temper-inspect --connect 9222 http://localhost:5173/contacts/ --state "form with errors"
+```
+
+- `--connect` takes a port (`9222`, on 127.0.0.1), `host:port`, an `http://` DevTools address, or a `ws://` browser
+  endpoint (`webSocketDebuggerUrl` from `/json/version`, or Puppeteer's `browser.wsEndpoint()`; not Playwright's
+  `wsEndpoint()`, which speaks Playwright's own protocol: give Playwright's browser a debugging port instead).
+- Which tab: with a URL, the tab showing it (the fragment does not count), else the tab whose URL starts with it;
+  without one, the only tab (blank tabs and the browser's own pages do not count). When that is not exactly one tab,
+  the tabs are listed with URL and title and the exit code is 2: it never picks one of several.
+- Nothing is loaded, reloaded, opened or closed. Checked are the page and every open dialog and popover, each as its
+  own state, as temper's Vite plugin does; while a modal dialog is open, the page behind it is inert and only the
+  dialog is checked. No other dialog or popover is opened.
+- `--state <name>` names the state in the report and in `--json` (`form with errors`; an open dialog in it is
+  `form with errors, dialog dialog#edit`), so that several calls from one test can be told apart.
+- Width and scheme: by default only the tab's own, changing nothing; the report says which (`[1000 dark]`).
+  `--widths` and `--schemes` emulate each in turn without reloading and put the tab back afterwards, but only in a
+  tab no other DevTools client is attached to (a person's browser). A tab driven by Playwright or another DevTools
+  client is refused: Chrome keeps one emulation per tab, not one per client, so the inspector's would replace the
+  driver's, and when it ends the tab falls back to none: a Playwright page at 1000px, devicePixelRatio 2 and dark
+  would end up at its window's size, 1x and light. Set the size and scheme in the driver instead
+  (`page.setViewportSize`, `page.emulateMedia`) and run once for each. A page that reacts to its width (closes a menu
+  on resize) may also change its state; that is another reason the default changes nothing.
+- The tab is left as found: what the check puts into the page (`window.__tsi` and its helpers) is taken out again,
+  focus, scroll positions and open overlays are as before, and the tab and the browser stay open. Scrollbars are
+  not hidden here, as they are in the inspector's own browser. The stylesheet checks read the page's CSS as usual
+  (the audit fetches same-origin stylesheets once more, which the driver's network log shows).
+- Exceptions, console errors and failed requests are those that happen during the check: what happened before the
+  inspector attached (while the driver clicked its way there) cannot be known.
+- If the tab navigates away, closes or crashes during the check, the run fails and says so; unlike without
+  `--connect`, it is not repeated in a new tab, which would not be in the state.
+- `--sheet` writes a shot of the state at each checked width and scheme; the contact sheet is laid out in a headless
+  browser of its own (found as without `--connect`), so no tab or window opens in the attached browser.
+- Refused, since they would mislead: `--cookie` and `--header` (the tab has them already), `--browser`, `--settle`
+  (let the driver wait for the state), `--no-overlays`, the fault flags (in the driver, intercept the request
+  instead, e.g. Playwright's `page.route`), and more than one URL.
+
+In a Playwright test, start the browser with a debugging port and call the inspector where the state is set up
+(from Node, `inspectTab` saves spawning the CLI):
+
+```js
+import { chromium } from 'playwright';
+import { inspectTab, format } from '@tiaforge-ui/temper-inspect';
+
+const browser = await chromium.launch({ args: ['--remote-debugging-port=9222'] });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+await page.goto('http://localhost:5173/signup/');
+await page.fill('#email', 'not an address');
+await page.click('button[type=submit]');
+const { findings, where } = await inspectTab(9222, { url: page.url(), state: 'form with errors' });
+console.log(format(findings, { allWhere: where }));
+// the test carries on: the tab is as it was
+await page.fill('#email', 'ada@example.com');
+```
+
+`inspectTab(where, { url, state, widths, schemes, sheet, timeout })` returns `{ findings, where, tab, sheets, shots }`.
+An agent that drives a browser by other means (its own browser tool, `chrome --remote-debugging-port=9222` it
+started) does the same between its steps: bring the page into the state, run
+`npx temper-inspect --connect 9222 <its URL> --state "<what it did>"`, read the report, go on.
+
 It needs no npm dependencies. It drives an installed Chrome or Chromium over the DevTools protocol,
 using Node's built-in WebSocket (Node 22+). It finds the browser through `CHROME_PATH`, `--browser`,
 common binary names, or Flatpak (`com.google.Chrome`, `org.chromium.Chromium`). Each run uses a fresh,
